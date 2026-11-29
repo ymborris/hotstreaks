@@ -3560,3 +3560,12 @@
 {"id":"2026020412","sport":"icehockey","league":"NHL","date":"2026-11-28","ts":1795825800,"h":{"n":"Islanders","s":"ISL"},"a":{"n":"Jets","s":"JET"},"hs":1,"as":3,"x":{"venue":"UBS Arena"}}
 {"id":"2026020413","sport":"icehockey","league":"NHL","date":"2026-11-28","ts":1795827600,"h":{"n":"Sabres","s":"SAB"},"a":{"n":"Penguins","s":"PEN"},"hs":3,"as":6,"x":{"venue":"KeyBank Center"}}
 {"id":"2026020414","sport":"icehockey","league":"NHL","date":"2026-11-28","ts":1795827600,"h":{"n":"Oilers","s":"OIL"},"a":{"n":"Kraken","s":"KRA"},"hs":2,"as":4,"x":{"venue":"Rogers Place"}}
+{"id":"2026020415","sport":"icehockey","league":"NHL","date":"2026-11-28","ts":1795899600,"h":{"n":"Golden Knights","s":"GK"},"a":{"n":"Canadiens","s":"CAN"},"hs":6,"as":2,"x":{"venue":"T-Mobile Arena"}}
+{"id":"2026020416","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795906800,"h":{"n":"Panthers","s":"PAN"},"a":{"n":"Lightning","s":"LIG"},"hs":1,"as":2,"x":{"venue":"Amerant Bank Arena"}}
+{"id":"2026020417","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795910400,"h":{"n":"Red Wings","s":"RW"},"a":{"n":"Predators","s":"PRE"},"hs":2,"as":3,"x":{"venue":"Little Caesars Arena"}}
+{"id":"2026020418","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795910400,"h":{"n":"Devils","s":"DEV"},"a":{"n":"Jets","s":"JET"},"hs":2,"as":1,"x":{"venue":"Prudential Center"}}
+{"id":"2026020419","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795910400,"h":{"n":"Rangers","s":"RAN"},"a":{"n":"Flames","s":"FLA"},"hs":1,"as":0,"x":{"venue":"Madison Square Garden"}}
+{"id":"2026020420","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795910400,"h":{"n":"Penguins","s":"PEN"},"a":{"n":"Maple Leafs","s":"ML"},"hs":3,"as":2,"x":{"venue":"PPG Paints Arena"}}
+{"id":"2026020421","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795910400,"h":{"n":"Hurricanes","s":"HUR"},"a":{"n":"Senators","s":"SEN"},"hs":3,"as":2,"x":{"venue":"Lenovo Center"}}
+{"id":"2026020422","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795910400,"h":{"n":"Blues","s":"BLU"},"a":{"n":"Capitals","s":"CAP"},"hs":1,"as":4,"x":{"venue":"Enterprise Center"}}
+{"id":"2026020423","sport":"icehockey","league":"NHL","date":"2026-11-29","ts":1795912200,"h":{"n":"Flyers","s":"FLY"},"a":{"n":"Islanders","s":"ISL"},"hs":1,"as":2,"x":{"venue":"Xfinity Mobile Arena"}}
