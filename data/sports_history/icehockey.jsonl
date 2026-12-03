@@ -3592,3 +3592,4 @@
 {"id":"2026020444","sport":"icehockey","league":"NHL","date":"2026-12-02","ts":1796180400,"h":{"n":"Kings","s":"KIN"},"a":{"n":"Golden Knights","s":"GK"},"hs":4,"as":3,"x":{"venue":"Crypto.com Arena"}}
 {"id":"2026020445","sport":"icehockey","league":"NHL","date":"2026-12-03","ts":1796257800,"h":{"n":"Canadiens","s":"CAN"},"a":{"n":"Lightning","s":"LIG"},"hs":1,"as":2,"x":{"venue":"Centre Bell"}}
 {"id":"2026020446","sport":"icehockey","league":"NHL","date":"2026-12-03","ts":1796259600,"h":{"n":"Blues","s":"BLU"},"a":{"n":"Penguins","s":"PEN"},"hs":2,"as":3,"x":{"venue":"Enterprise Center"}}
+{"id":"2026020447","sport":"icehockey","league":"NHL","date":"2026-12-03","ts":1796265000,"h":{"n":"Mammoth","s":"MAM"},"a":{"n":"Jets","s":"JET"},"hs":6,"as":5,"x":{"venue":"Delta Center"}}
