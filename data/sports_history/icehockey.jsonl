@@ -3605,3 +3605,5 @@
 {"id":"2026020457","sport":"icehockey","league":"NHL","date":"2026-12-04","ts":1796353200,"h":{"n":"Kraken","s":"KRA"},"a":{"n":"Stars","s":"STA"},"hs":4,"as":3,"x":{"venue":"Climate Pledge Arena"}}
 {"id":"2026020458","sport":"icehockey","league":"NHL","date":"2026-12-04","ts":1796353200,"h":{"n":"Golden Knights","s":"GK"},"a":{"n":"Mammoth","s":"MAM"},"hs":6,"as":1,"x":{"venue":"T-Mobile Arena"}}
 {"id":"2026020459","sport":"icehockey","league":"NHL","date":"2026-12-04","ts":1796353200,"h":{"n":"Kings","s":"KIN"},"a":{"n":"Wild","s":"WIL"},"hs":3,"as":5,"x":{"venue":"Crypto.com Arena"}}
+{"id":"2026020460","sport":"icehockey","league":"NHL","date":"2026-12-05","ts":1796428800,"h":{"n":"Islanders","s":"ISL"},"a":{"n":"Sharks","s":"SHA"},"hs":2,"as":3,"x":{"venue":"UBS Arena"}}
+{"id":"2026020461","sport":"icehockey","league":"NHL","date":"2026-12-05","ts":1796432400,"h":{"n":"Blues","s":"BLU"},"a":{"n":"Blackhawks","s":"BLA"},"hs":3,"as":0,"x":{"venue":"Enterprise Center"}}
