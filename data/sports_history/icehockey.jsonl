@@ -3621,3 +3621,9 @@
 {"id":"2026020473","sport":"icehockey","league":"NHL","date":"2026-12-06","ts":1796518800,"h":{"n":"Wild","s":"WIL"},"a":{"n":"Flyers","s":"FLY"},"hs":2,"as":1,"x":{"venue":"Grand Casino Arena"}}
 {"id":"2026020474","sport":"icehockey","league":"NHL","date":"2026-12-06","ts":1796526000,"h":{"n":"Kings","s":"KIN"},"a":{"n":"Mammoth","s":"MAM"},"hs":4,"as":1,"x":{"venue":"Crypto.com Arena"}}
 {"id":"2026020475","sport":"icehockey","league":"NHL","date":"2026-12-06","ts":1796526000,"h":{"n":"Canucks","s":"CAN"},"a":{"n":"Stars","s":"STA"},"hs":2,"as":5,"x":{"venue":"Rogers Arena"}}
+{"id":"2026020476","sport":"icehockey","league":"NHL","date":"2026-12-06","ts":1796587200,"h":{"n":"Penguins","s":"PEN"},"a":{"n":"Sharks","s":"SHA"},"hs":3,"as":2,"x":{"venue":"PPG Paints Arena"}}
+{"id":"2026020477","sport":"icehockey","league":"NHL","date":"2026-12-06","ts":1796594400,"h":{"n":"Blues","s":"BLU"},"a":{"n":"Predators","s":"PRE"},"hs":5,"as":4,"x":{"venue":"Enterprise Center"}}
+{"id":"2026020478","sport":"icehockey","league":"NHL","date":"2026-12-07","ts":1796601600,"h":{"n":"Canadiens","s":"CAN"},"a":{"n":"Senators","s":"SEN"},"hs":1,"as":2,"x":{"venue":"Centre Bell"}}
+{"id":"2026020479","sport":"icehockey","league":"NHL","date":"2026-12-07","ts":1796601600,"h":{"n":"Blackhawks","s":"BLA"},"a":{"n":"Oilers","s":"OIL"},"hs":2,"as":4,"x":{"venue":"United Center"}}
+{"id":"2026020480","sport":"icehockey","league":"NHL","date":"2026-12-07","ts":1796605200,"h":{"n":"Ducks","s":"DUC"},"a":{"n":"Jets","s":"JET"},"hs":4,"as":3,"x":{"venue":"Honda Center"}}
+{"id":"2026020481","sport":"icehockey","league":"NHL","date":"2026-12-07","ts":1796605200,"h":{"n":"Kraken","s":"KRA"},"a":{"n":"Sabres","s":"SAB"},"hs":5,"as":3,"x":{"venue":"Climate Pledge Arena"}}
