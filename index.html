@@ -43,6 +43,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 html { color-scheme: dark; }
+.home-filter-grid label[hidden] { display: none; }
 body {
   font-family: var(--sans);
   background:
@@ -624,6 +625,9 @@ tr:hover td { background: #171b24; }
         <label>Streak market<select class="select" id="home-market"><option value="">All</option></select></label>
         <label>Polarity<select class="select" id="home-polarity"><option value="">All</option><option value="hot">Hot</option><option value="cold">Cold</option></select></label>
         <label>Analysis market<select class="select" id="home-type"><option value="">All markets</option></select></label>
+        <label id="home-line-field" hidden>Line<select class="select" id="home-line"></select></label>
+        <label id="home-direction-field" hidden>Direction<select class="select" id="home-direction"></select></label>
+        <label id="home-scope-field" hidden>Scope<select class="select" id="home-scope"></select></label>
         <label>Competition<select class="select" id="home-league"><option value="">All</option></select></label>
         <label>Minimum streak length<input class="search" id="home-min" type="number" min="1" max="99" placeholder="Any"></label>
         <label>View<select class="select" id="home-view"><option value="cards">Cards</option><option value="table">Table</option></select></label>
@@ -1905,6 +1909,6 @@ window.HS_DASH = { ensureStreaks, selectSport };
   </script>
   <!-- the app itself: home feed, outlook, AI chain (loaded after the dash
        inline script so window.HS_DASH is always defined first) -->
-  <script src="app.js?v=scope-and-return"></script>
+  <script src="app.js?v=market-lines"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>

@@ -61,7 +61,7 @@
   let sportsPayload = null;
   let otherCards = [];
   let allCards = [];
-  const ANALYSIS_MARKETS = { corners: "Corners", fouls: "Fouls", cards: "Cards", goals: "Goals",
+  const ANALYSIS_MARKETS = { corners: "Corners", btts: "Both teams to score", fouls: "Fouls", cards: "Cards", goals: "Goals",
     tackles: "Tackles", throws: "Throw-ins", first_half_goals: "First-half goals",
     first_half_corners: "First-half corners", saves: "Goalkeeper saves", shots: "Total shots", shots_on_target: "Shots on target" };
   let homeSport = "all";
@@ -264,6 +264,54 @@
     } catch { status.textContent = "Football streaks couldn’t load. Close and reopen Filters to retry."; }
     finally { homeRunsLoading = false; }
   }
+  const lineOptions = {
+    goals: { match: [0.5, 1.5, 2.5, 3.5, 4.5], team: [0.5, 1.5, 2.5, 3.5] },
+    corners: { match: [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], team: [2.5, 3.5, 4.5, 5.5, 6.5, 7.5] },
+    first_half_goals: { match: [0.5, 1.5, 2.5] }, btts: {},
+  };
+  const lineFilter = { line: "", direction: "", scope: "" };
+  function resetLineFilter() { Object.assign(lineFilter, { line: "", direction: "", scope: "" }); }
+  function renderLineFilters() {
+    const config = lineOptions[hf.type];
+    const options = {
+      line: (config?.[lineFilter.scope ? "team" : "match"] || []).map((n) => [n, n]),
+      direction: hf.type === "btts" ? [["yes", "Yes"], ["no", "No"]] : [["over", "Over"], ["under", "Under"]],
+      scope: [["home", "Home team"], ["away", "Away team"]],
+    };
+    for (const key of Object.keys(options)) {
+      $(`home-${key}-field`).hidden = !config || (key === "line" && !options.line.length) || (key === "scope" && !config.team);
+      const el = $(`home-${key}`);
+      el.innerHTML = `<option value="">${key === "line" ? "Any line" : key === "scope" ? "Match total" : "Either"}</option>` +
+        options[key].map(([v, label]) => `<option value="${v}">${label}</option>`).join("");
+      el.value = lineFilter[key];
+    }
+  }
+
+  function detailedSuggestion(m, market, filter = {}) {
+    const data = m.raw?.marketSamples;
+    if (!data || !lineOptions[market]) return null;
+    const side = filter.scope || "match";
+    const key = `${market}_${side === "match" ? "match" : "team"}`;
+    const samples = (side === "match" ? [data.home?.[key], data.away?.[key]] : [data[side]?.[key]])
+      .filter((arr) => arr?.length >= 5);
+    if (!samples.length) return null;
+    // Average the two matchup histories equally, not as independent fixtures.
+    const lines = market === "btts" ? [null] : filter.line ? [+filter.line] : lineOptions[market][side === "match" ? "match" : "team"];
+    const directions = filter.direction ? [filter.direction] : market === "btts" ? ["yes", "no"] : ["over", "under"];
+    let best;
+    for (const line of lines) for (const dir of directions) {
+      const counts = samples.map((arr) => [arr.filter((n) => dir === "yes" ? n === 1 : dir === "no" ? n === 0 : dir === "over" ? n > line : n < line).length, arr.length]);
+      const pct = Math.round(100 * counts.reduce((sum, [hits, n]) => sum + hits / n, 0) / counts.length);
+      if (best && best.pct >= pct) continue;
+      const scope = side === "match" ? "Match" : m[side].name;
+      const stat = market === "first_half_goals" ? "first-half goals" : `total ${market}`;
+      best = { market, pick: market === "btts" ? `Both teams to score — ${dir === "yes" ? "Yes" : "No"}` : `${scope} ${stat} — ${dir} ${line}`,
+        local: true, pct, verdict: pct >= 75 ? "BACK" : pct >= 60 ? "DOWNGRADE" : "AVOID",
+        reason: `${counts.map(([hits, n]) => `${hits}/${n}`).join(" and ")} in recent samples · ${pct}% observed hit rate` };
+    }
+    return best;
+  }
+
   const HOME_FIELDS = ["market", "polarity", "type", "league", "min", "view"];
   const homeScope = () => allCards.filter((c) => homeSport === "all" || c.sport === homeSport);
   function refreshHomeOptions() {
@@ -309,10 +357,19 @@
     });
     for (const key of HOME_FIELDS) $(`home-${key}`).addEventListener("change", (e) => {
       hf[key] = e.target.value;
+      if (key === "type") { resetLineFilter(); renderLineFilters(); }
+      renderHome();
+    });
+    for (const key of Object.keys(lineFilter)) $(`home-${key}`).addEventListener("change", (e) => {
+      lineFilter[key] = e.target.value;
+      if (key === "scope") lineFilter.line = "";
+      renderLineFilters();
       renderHome();
     });
     $("homeReset").addEventListener("click", () => {
       for (const key of HOME_FIELDS) $(`home-${key}`).value = hf[key] = key === "view" ? "cards" : "";
+      resetLineFilter();
+      renderLineFilters();
       $("homeSearch").value = hf.q = "";
       Object.assign(hf, { sort: "kickoff", when: "all", picks: false });
       renderHomeFilters();
@@ -1093,12 +1150,17 @@
   const pendingSuggestions = new Map();
   const homeAnalysis = new Set();
 
+  function homeCandidate(m) {
+    return lineOptions[hf.type] ? detailedSuggestion(m, hf.type, lineFilter)
+      : localSuggestions(m).find((s) => s.market === hf.type);
+  }
+
   function homeMarketPanel(m) {
     const market = hf.type;
-    const cached = sugCache.get(m.key);
+    const model = homeCandidate(m);
+    const cached = model && sugCache.get(JSON.stringify([m.key, market, model.pick]));
     const fresh = cached && Date.now() - cached.at < 10 * 60e3;
-    const model = localSuggestions(m).find((s) => s.market === market);
-    const item = (fresh && cached.items.find((s) => s.market === market)) || model;
+    const item = (fresh && cached.items.find((s) => s.market === market && s.pick === model?.pick)) || model;
     const busy = homeAnalysis.has(m.key);
     const noData = market === "first_half_corners" && m.sport === "football"
       ? "No first-half corner counts in the feed. Full-match corners do not support a first-half pick."
@@ -1108,7 +1170,7 @@
       ${model && (!fresh || item?.local) ? `<button class="chip" data-home-analyze="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Checking match context…" : fresh ? "Retry AI review" : "Review with AI"}</button>` : ""}</div>`;
   }
 
-  function buildSugPrompt(m) {
+  function buildSugPrompt(m, lines) {
     const ctx = getContext(m);
     const bits = [`Match: ${m.home.name} vs ${m.away.name} — ${m.league}, ${m.kickoffLabel} WAT.`];
     if (ctx) {
@@ -1135,7 +1197,7 @@
       if (ctx.weather) bits.push(`Weather: ${ctx.weather.temp != null ? `${ctx.weather.temp}°C ` : ""}${ctx.weather.desc || ""}.`);
       if (ctx.h2h?.length) bits.push(`Head-to-head: ${h2hSummary(ctx, m)}.`);
     }
-    const lines = localSuggestions(m);
+
     bits.push("Candidate lines (only assess these): " + lines.map((s) => `${s.market}: ${s.pick} — ${s.reason}`).join("; "));
     return `Assess these match picks using the evidence below. Do not invent data, odds, or new lines. `
       + `Do not treat unpublished lineups or referee assignments as evidence against a pick; cite an available fact or the sample.\n${bits.join(" ")}\n`
@@ -1145,6 +1207,7 @@
   function localSuggestions(m) {
     const items = [];
     for (const market of SUG_MARKETS) {
+      if (market === "btts") { const btts = detailedSuggestion(m, market); if (btts) items.push(btts); continue; }
       const candidates = [];
       if (market === "first_half_goals") {
         for (const t of [m.timing?.home, m.timing?.away]) {
@@ -1174,17 +1237,18 @@
     return items;
   }
 
-  async function loadAiSuggestions(m, force) {
-    const hit = sugCache.get(m.key);
+  async function loadAiSuggestions(m, force, selected) {
+    const requestKey = selected ? JSON.stringify([m.key, selected.market, selected.pick]) : m.key;
+    const hit = sugCache.get(requestKey);
     if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.items;
-    if (pendingSuggestions.has(m.key)) return pendingSuggestions.get(m.key);
+    if (pendingSuggestions.has(requestKey)) return pendingSuggestions.get(requestKey);
     const promise = (async () => {
-      const candidates = localSuggestions(m);
+      const candidates = selected ? [selected] : localSuggestions(m);
       if (!candidates.length) return [];
       let reviews = [];
       try {
         await loadContext(m);
-        const res = await AI.fanout(buildSugPrompt(m), 1, () => null);
+        const res = await AI.fanout(buildSugPrompt(m, candidates), 1, () => null);
         reviews = (res.results || []).flatMap((r) => r.parsed?.suggestions || []);
       } catch { /* keep the clearly labelled model-only picks */ }
       const items = candidates.map((s) => {
@@ -1192,11 +1256,11 @@
           r.pick.trim().toLowerCase() === s.pick.trim().toLowerCase());
         return review ? { ...s, local: false, reason: review.reason, verdict: review.verdict } : s;
       });
-      sugCache.set(m.key, { at: Date.now(), items });
+      sugCache.set(requestKey, { at: Date.now(), items });
       return items;
     })();
-    pendingSuggestions.set(m.key, promise);
-    try { return await promise; } finally { pendingSuggestions.delete(m.key); }
+    pendingSuggestions.set(requestKey, promise);
+    try { return await promise; } finally { pendingSuggestions.delete(requestKey); }
   }
 
   function renderAiSuggestions() {
@@ -2100,9 +2164,11 @@
       if (review) {
         const m = allCards.find((c) => c.key === review.dataset.homeAnalyze);
         if (!m || homeAnalysis.has(m.key)) return;
+        const selected = homeCandidate(m);
+        if (!selected) return;
         homeAnalysis.add(m.key);
         renderHome();
-        loadAiSuggestions(m, true).finally(() => { homeAnalysis.delete(m.key); renderHome(); });
+        loadAiSuggestions(m, true, selected).finally(() => { homeAnalysis.delete(m.key); renderHome(); });
         return;
       }
       const star = e.target.closest("[data-star]");
