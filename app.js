@@ -1118,8 +1118,11 @@
   function quotaErr() { const e = new Error("quota"); e.quota = true; return e; }
 
   async function pollinations(prompt, model) {
-    const t = withTimeout(25000);
+    const t = withTimeout(18000);
     const looksHtml = (s) => /^<!doctype|^<html/i.test(String(s || "").slice(0, 64));
+    // pollinations grades anonymous traffic by referrer — the full site URL
+    // gets treated as a real origin (a bare token gets the harshest bucket)
+    const REF = "https://hotstreaks.ymlux.shop";
     try {
       // preferred: POST (prompt in the body — no URL length limits)
       let r = null;
@@ -1131,7 +1134,7 @@
             model,
             messages: [{ role: "user", content: prompt }],
             private: true,
-            referrer: "hotstreaks",
+            referrer: REF,
           }),
           signal: t.signal,
         });
@@ -1150,7 +1153,7 @@
       }
       // fallback: classic keyless GET with the prompt in the URL
       const url = `https://text.pollinations.ai/${encodeURIComponent(prompt)}`
-        + `?model=${encodeURIComponent(model)}&referrer=hotstreaks`;
+        + `?model=${encodeURIComponent(model)}&referrer=${encodeURIComponent(REF)}`;
       const r2 = await fetch(url, { signal: t.signal });
       if (r2.status === 429) throw quotaErr();
       if (!r2.ok) throw new Error(`HTTP ${r2.status}`);
@@ -1224,11 +1227,15 @@
     // user adds them. Order is the failover order.
     providers() {
       const k = this.keys();
+      // Keyless pool = the models pollinations ACTUALLY serves to anonymous
+      // traffic today (live /models: openai-fast + its aliases — mistral/
+      // llama/qwen were retired and 400 instantly, which is why every visit
+      // used to land on the local fallback).
       const list = [
+        { id: "poll:openai-fast", name: "GPT Luna · free", call: (p) => pollinations(p, "openai-fast") },
         { id: "poll:openai", name: "OpenAI · free", call: (p) => pollinations(p, "openai") },
-        { id: "poll:mistral", name: "Mistral · free", call: (p) => pollinations(p, "mistral") },
-        { id: "poll:llama", name: "Llama · free", call: (p) => pollinations(p, "llama") },
-        { id: "poll:qwen", name: "Qwen · free", call: (p) => pollinations(p, "qwen") },
+        { id: "poll:gptoss", name: "GPT-OSS · free", call: (p) => pollinations(p, "gpt-oss-20b") },
+        { id: "poll:ovh", name: "OVH reasoning · free", call: (p) => pollinations(p, "ovh-reasoning") },
       ];
       if (k.gemini) list.push({ id: "gemini", name: "Google Gemini", call: (p) => gemini(p, k.gemini) });
       if (k.groq) list.push({ id: "groq", name: "Groq", call: (p) => openaiCompat(p, "https://api.groq.com/openai/v1/chat/completions", k.groq, "llama-3.3-70b-versatile") });
@@ -1245,25 +1252,30 @@
       const results = [];
       const used = [];
       const failed = [];
-      let idx = 0;
-      while (results.length < want && idx < pool.length) {
-        const wave = pool.slice(idx, idx + Math.max(want - results.length, 1));
-        idx += wave.length;
-        const settled = await Promise.all(wave.map(async (p) => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const t0 = Date.now();
+      // Sequential with stagger: the anonymous tier rate-limits BURSTS —
+      // three parallel calls from one IP used to 429 each other instantly.
+      for (const p of pool) {
+        if (results.length >= want) break;
+        if (Date.now() - t0 > 45000) break; // hard budget — never hang the panel
+        let ok = false;
+        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
           try {
             const text = await p.call(prompt);
-            return { p, text };
+            if (text) {
+              results.push({ provider: p.name, parsed: parseAIJson(text) });
+              used.push(p.name);
+              ok = true;
+            }
           } catch (e) {
+            if (e && e.quota && attempt === 0) { await sleep(2400); continue; } // back off, retry once
             if (e && e.quota) this.cool(p.id, 15 * 60e3);
-            failed.push(p.name);
-            return null;
+            break;
           }
-        }));
-        for (const s of settled) {
-          if (!s) continue;
-          results.push({ provider: s.p.name, parsed: parseAIJson(s.text) });
-          used.push(s.p.name);
         }
+        if (!ok) failed.push(p.name);
+        if (results.length < want) await sleep(900); // breathe between providers
       }
       if (!results.length) {
         return { local: true, results: [{ provider: "Local fallback", parsed: localAnalysis(m) }],
