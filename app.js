@@ -240,7 +240,7 @@
   }
 
   // ---- home filters: the streaks dashboard's toolset for the AI feed ----
-  const hf = { q: "", sort: "kickoff", when: "all", picks: false, market: "", polarity: "", type: "", league: "", min: "", view: "cards" };
+  const hf = { q: "", sort: "kickoff", when: "all", status: "upcoming", picks: false, market: "", polarity: "", type: "", league: "", min: "", view: "cards" };
   const footballRuns = new Map();
   let homeRunsLoading = false;
   let homeRunsLoaded = false;
@@ -337,7 +337,11 @@
     ["12", "Next 12h"], ["24", "Next 24h"], ["72", "3 days"], ["168", "7 days"], ["720", "30 days"]];
   const HOME_SORT = [["kickoff", "Kickoff"], ["likely", "Most likely"], ["league", "League"], ["length", "Longest streak"], ["runs", "Most streaks"], ["team", "Team"]];
 
+  const HOME_STATUS = [["upcoming", "Upcoming"], ["started", "Started"], ["all", "All matches"]];
   function renderHomeFilters() {
+    $("homeStatus").innerHTML = HOME_STATUS.map(([key, label]) =>
+      `<button type="button" class="chip ${hf.status === key ? "active" : ""}" data-status="${key}" aria-pressed="${hf.status === key}">${label}</button>`).join("");
+    $("homeStartedNote").hidden = hf.status === "upcoming";
     const sort = $("homeSort");
     if (sort) {
       sort.innerHTML = HOME_SORT.map(([k, l]) =>
@@ -346,12 +350,20 @@
     const when = $("homeWhen");
     if (when) {
       when.innerHTML = HOME_WHEN.map(([k, l]) =>
-        `<button class="chip ${hf.when === k ? "active" : ""}" data-hwhen="${k}">${l}</button>`).join("")
+        `<button class="chip ${hf.when === k ? "active" : ""}" data-hwhen="${k}" ${hf.status === "started" ? "disabled" : ""}>${l}</button>`).join("")
         + `<button class="chip ${hf.picks ? "active" : ""}" data-hpicks="1">With AI picks</button>`;
     }
   }
 
   function bindHomeFilters() {
+    $("homeStatus").addEventListener("click", (e) => {
+      const button = e.target.closest("button[data-status]");
+      if (!button) return;
+      hf.status = button.dataset.status;
+      renderHomeFilters();
+      $("homeStatus").querySelector(`[data-status="${hf.status}"]`)?.focus();
+      renderHome();
+    });
     $("homeAdvanced").addEventListener("toggle", (e) => {
       if (e.target.open) loadHomeRuns();
     });
@@ -371,7 +383,7 @@
       resetLineFilter();
       renderLineFilters();
       $("homeSearch").value = hf.q = "";
-      Object.assign(hf, { sort: "kickoff", when: "all", picks: false });
+      Object.assign(hf, { sort: "kickoff", when: "all", status: "upcoming", picks: false });
       renderHomeFilters();
       renderHome();
     });
@@ -577,16 +589,21 @@
   let homeKickoffTimer;
   const isUpcoming = (c, now) => Number.isFinite(c.ts) && c.ts > now;
 
+  function matchesHomeStatus(c, now, mode) {
+    return Number.isFinite(c.ts) && (mode === "all" || isUpcoming(c, now) === (mode === "upcoming"));
+  }
+
   function renderHome() {
     clearTimeout(homeKickoffTimer);
     const now = Date.now() / 1000;
     refreshHomeOptions();
-    let cards = homeScope().filter((c) => isUpcoming(c, now));
+    const scope = homeScope();
+    let cards = scope.filter((c) => matchesHomeStatus(c, now, hf.status));
     const runFilter = hf.market || hf.polarity || hf.min;
     if (hf.league) cards = cards.filter((c) => c.league === hf.league);
     if (runFilter) cards = cards.filter((c) => matchingRuns(c).length);
     // kickoff window (streaks-dashboard style)
-    if (hf.when !== "all") {
+    if (hf.status !== "started" && hf.when !== "all") {
       const end = now + (+hf.when) * 3600;
       cards = cards.filter((c) => (c.ts || 0) <= end);
     }
@@ -615,12 +632,11 @@
             The app already retried twice. Check your network and press Retry.</div>
           <div style="text-align:center;margin-top:10px">
             <button class="btn-solid" id="feedRetry">Retry</button></div>`;
-      } else if (hf.q || hf.when !== "all" || hf.picks || runFilter || hf.league) {
+      } else if (hf.q || (hf.status !== "started" && hf.when !== "all") || hf.picks || runFilter || hf.league) {
         feed.innerHTML = `<div class="feed-empty"><b>No matches match those filters.</b><br>
           Clear the search or widen the kickoff window.</div>`;
       } else {
-        feed.innerHTML = `<div class="feed-empty"><b>No upcoming fixtures.</b><br>
-        Matches are removed from Home at their scheduled start time.</div>`;
+        feed.innerHTML = `<div class="feed-empty"><b>${hf.status === "started" ? "No started fixtures in the current feed." : hf.status === "all" ? "No fixtures in the current feed." : "No upcoming fixtures."}</b></div>`;
       }
       const fr = $("feedRetry");
       if (fr) fr.onclick = retryFeed;
@@ -628,7 +644,7 @@
       feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(ANALYSIS_MARKETS[hf.type] || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
         const { opt, safe, optOdds } = pairFor(c);
         const lines = [opt && `Optimistic: ${lbl(opt, c)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe, c)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
-        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}</td><td>${hf.type ? homeMarketPanel(c) : lines.map(esc).join("<br>") || "—"}</td></tr>`;
+        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${hf.type ? homeMarketPanel(c) : lines.map(esc).join("<br>") || "—"}</td></tr>`;
       }).join("")}</tbody></table></div>`;
     } else {
       const byDay = new Map();
@@ -653,7 +669,8 @@
       ? `${cards.length} matches · ${withPicks} with AI picks · ${genTxt}`
       : `AI match picks · kickoffs WAT`;
     tickCountdowns();
-    const next = cards.reduce((earliest, c) => Math.min(earliest, c.ts), Infinity);
+    const next = (hf.status === "started" ? scope : cards).reduce((earliest, c) =>
+      isUpcoming(c, now) ? Math.min(earliest, c.ts) : earliest, Infinity);
     if (Number.isFinite(next)) {
       homeKickoffTimer = setTimeout(renderHome, Math.max(0, Math.ceil(next * 1000 - Date.now())));
     }
