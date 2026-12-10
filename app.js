@@ -286,9 +286,16 @@
       .sort((a, b) => a.ts - b.ts);
     const feed = $("homeFeed");
     if (!cards.length) {
-      feed.innerHTML = `<div class="feed-empty"><b>No fixtures in the feed yet.</b><br>
+      feed.innerHTML = footballFeed?.failed
+        ? `<div class="feed-empty"><b>Couldn't load matches — connection problem.</b><br>
+            The app already retried twice. Check your network and press Retry.</div>
+          <div style="text-align:center;margin-top:10px">
+            <button class="btn-solid" id="feedRetry">Retry</button></div>`
+        : `<div class="feed-empty"><b>No fixtures in the feed yet.</b><br>
         The nightly pipeline rebuilds it from ESPN + the stored model — if this
         persists, check the Actions tab. Other sports may still be loading…</div>`;
+      const fr = $("feedRetry");
+      if (fr) fr.onclick = retryFeed;
     } else {
       const byDay = new Map();
       for (const c of cards) {
@@ -299,7 +306,7 @@
       for (const [date, list] of byDay) {
         const [label, isToday] = dayLabel(date);
         html += `<div class="day-label${isToday ? " today" : ""}">${esc(label)} <span>${date} · ${list.length} match${list.length > 1 ? "es" : ""}</span></div>`;
-        html += list.map(matchCard).join("");
+        html += list.map((c) => { try { return matchCard(c); } catch { return ""; } }).join("");
       }
       feed.innerHTML = html;
     }
@@ -1552,23 +1559,73 @@
     });
   }
 
+  let feedTries = 0;
+
+  // The feed must NEVER leave the static "Loading matches…" placeholder on
+  // screen: 12s timeout, two automatic retries, then a visible error card
+  // with a Retry button — and rebuild() itself is guarded so one bad card
+  // can't kill the whole page.
+  async function loadFeed() {
+    try {
+      const r = await fetch("./data/matches.json", {
+        cache: "no-cache",
+        signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout
+          ? AbortSignal.timeout(12000) : undefined,
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      footballFeed = await r.json();
+      feedTries = 0;
+    } catch {
+      feedTries += 1;
+      if (feedTries <= 2) {
+        const feed = $("homeFeed");
+        if (feed && feed.querySelector(".empty")) {
+          feed.innerHTML = `<div class="empty">Loading matches… (retry ${feedTries}/2)</div>`;
+        }
+        setTimeout(loadFeed, 1200 * feedTries);
+        return; // keep the placeholder while the automatic retry runs
+      }
+      footballFeed = { matches: [], failed: true };
+    }
+    safeRebuild();
+  }
+
+  function safeRebuild() {
+    try {
+      rebuild();
+    } catch {
+      const feed = $("homeFeed");
+      if (feed) {
+        feed.innerHTML = `<div class="feed-empty"><b>Something broke while drawing the feed.</b><br>
+          Press Retry — and if it persists, the console will show why.</div>
+          <div style="text-align:center;margin-top:10px">
+            <button class="btn-solid" id="feedRetry">Retry</button></div>`;
+        const b = $("feedRetry");
+        if (b) b.onclick = retryFeed;
+      }
+    }
+  }
+
+  function retryFeed() {
+    const feed = $("homeFeed");
+    if (feed) feed.innerHTML = `<div class="empty">Loading matches…</div>`;
+    feedTries = 0;
+    loadFeed();
+  }
+
   async function boot() {
     renderSportChips();
     bindNav();
     badge();
-    try {
-      const r = await fetch(`./data/matches.json?t=${Date.now()}`, { cache: "no-store" });
-      footballFeed = r.ok ? await r.json() : { matches: [] };
-    } catch { footballFeed = { matches: [] }; }
-    rebuild();
+    loadFeed();
     // football paints first; the 2.8 MB sports payload loads right after
     setTimeout(async () => {
       try {
-        const r = await fetch(`./data/sports.json?t=${Date.now()}`, { cache: "no-store" });
+        const r = await fetch("./data/sports.json", { cache: "no-cache" });
         if (r.ok) {
           sportsPayload = await r.json();
           otherCards = normalizeOther(sportsPayload);
-          rebuild();
+          safeRebuild();
         }
       } catch { /* other sports stay hidden; football feed already works */ }
     }, 250);
