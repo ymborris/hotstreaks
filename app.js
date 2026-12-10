@@ -21,6 +21,42 @@
     ["tennis", "🎾 Tennis"], ["baseball", "⚾ Baseball"],
   ];
 
+  // Hotstreaks league label -> candidate ESPN soccer keys (mirror of
+  // scripts/espn.py LEAGUES) so the browser can hit the summary API for a
+  // fixture straight from the feed, before the nightly rebuild adds a key.
+  const LEAGUE_KEYS = {
+    "Premier League": ["eng.1"], "Championship": ["eng.2"], "League One": ["eng.3"],
+    "La Liga": ["esp.1"], "Segunda División": ["esp.2"], "Serie A": ["ita.1"],
+    "Serie B": ["ita.2"], "Bundesliga": ["ger.1"], "2. Bundesliga": ["ger.2"],
+    "Ligue 1": ["fra.1"], "Ligue 2": ["fra.2"], "Eredivisie": ["ned.1"],
+    "Belgian Pro League": ["bel.1"], "Primeira Liga": ["por.1"], "Süper Lig": ["tur.1"],
+    "Super League Greece": ["gre.1"], "Superliga": ["rou.1", "gre.2"],
+    "Ekstraklasa": ["pol.1"], "Eliteserien": ["nor.1"], "Allsvenskan": ["swe.1"],
+    "Veikkausliiga": ["fin.1"], "Scottish Premiership": ["sco.1"],
+    "Premier Division": ["irl.1"], "Super League": ["sui.1"],
+    "Chinese Super League": ["chn.1"], "MLS": ["usa.1"], "Liga MX": ["mex.1"],
+    "Liga Profesional": ["arg.1"], "J1 League": ["jpn.1"],
+    "Saudi Pro League": ["sau.1", "sau.2"], "Brasileirão": ["bra.1"],
+    "UEFA Champions League": ["uefa.champions"], "UEFA Europa League": ["uefa.europa"],
+    "UEFA Conference League": ["uefa.europa.conf", "uefa.conf", "uefa.europa_conf"],
+    "Danish Superliga": ["den.1"], "Czech First League": ["cze.1"],
+    "Israeli Premier League": ["isr.1"], "Colombian Primera A": ["col.1"],
+    "Premier Soccer League": ["rsa.1"], "UAE Pro League": ["uae.1"],
+    "Egyptian Premier League": ["ega.1", "mne.1"], "Iraqi Stars League": ["irq.1"],
+    "Persian Gulf Pro League": ["irn.1"], "Serbian Super Liga": ["sbi.1", "srb.1"],
+    "Cymru Premier": ["wal.1"], "NIFL Premiership": ["nir.1"],
+    "HNL": ["cfr.1", "hrv.1"], "Bosnian Premier League": ["bih.1"],
+    "Algerian Ligue 1": ["alg.1"], "Macedonian Prva Liga": ["mkd.1"],
+    "Kategoria Superiore": ["alb.1"], "Armenian Premier League": ["arm.1"],
+    "Belarusian Premier League": ["blr.1"], "Cypriot First Division": ["cyp.1"],
+    "Eerste Divisie": ["ned.2"], "Austrian Bundesliga": ["aut.1"],
+    "Besta deildin": ["isl.1"], "Erovnuli Liga": ["geo.1"],
+    "Faroese Premier League": ["far.1"], "Premium liiga": ["est.1"],
+    "Virsliga": ["lva.1"], "A Lyga": ["ltu.1"], "Prva Liga": ["svn.1", "sbi.2"],
+    "Nemzeti Bajnokság I": ["hun.1"], "First Professional League": ["bul.1"],
+    "Ukrainian Premier League": ["ukr.1"], "Russian Premier League": ["rus.1"],
+  };
+
   let footballFeed = { matches: [] };
   let sportsPayload = null;
   let otherCards = [];
@@ -312,7 +348,7 @@
     const why = p.hits != null
       ? `hit ${p.hits} of the last ${p.games} games`
       : (p.record ? `record ${p.record}` : "");
-    return `<div class="hero-pick${i === 0 ? " first" : ""}">
+    return `<div class="hero-pick${i === 0 ? " first" : ""}" data-pick="${esc(p.label)}">
       <div class="hp-rank">${i + 1}</div>
       <div>
         <div class="hp-label">${esc(p.label)}${p.side && p.side !== "match" ? ` <span style="color:var(--muted);font-weight:500;font-size:12px">${esc(p.side)}</span>` : ""}</div>
@@ -337,11 +373,18 @@
       ? `<div class="top3-hero">${m.top3.map((p, i) => heroPick(m, p, i)).join("")}</div>`
       : `<div class="ot-note" style="margin-bottom:14px">No model picks for this fixture yet — both teams need games on file.</div>`;
     // the 3 highest-possibility options come FIRST — everything else follows
+    const ctxSection = m.sport === "football" ? `
+      <div class="ot-section">
+        <h4>Match context — what the AI weighs beyond the stats</h4>
+        <div id="ctxBody"><div class="ai-thinking"><span class="spin"></span>
+          Loading injuries, lineups, officials, H2H, weather…</div></div>
+      </div>` : "";
     box.innerHTML = `
       <div class="ot-section">
         <h4>Top 3 model picks</h4>
         ${heroes}
       </div>
+      ${ctxSection}
       <div class="ai-box">
         <div class="ai-box-head">
           <h4>🤖 Multi-model outlook</h4>
@@ -358,10 +401,18 @@
       ${timingSectionHtml(m)}`;
     $("aiGear").onclick = openAiSheet;
     renderProvChips([]);
-    // cached analysis for today shows instantly; otherwise generate now
+    // cached analysis for today shows instantly; otherwise generate now.
+    // Context loads in parallel — the models wait at most 4s for it, because
+    // a prompt without tonight's injuries/lineups is the thing we're fixing.
     const cached = aiCache().get(aiCacheKey(m));
-    if (cached) renderAIResult(cached, true);
-    else generateAI(false);
+    const ctxP = m.sport === "football" ? loadContext(m) : Promise.resolve(null);
+    ctxP.then((c) => { if (current && current.key === m.key) renderContext(c); });
+    Promise.race([ctxP, new Promise((r) => setTimeout(() => r(null), 4000))])
+      .then(() => {
+        if (!current || current.key !== m.key) return;
+        if (cached) renderAIResult(cached, true);
+        else generateAI(false);
+      });
   }
 
   function aiWhy(m) {
@@ -680,7 +731,179 @@
       </div>`).join("");
   }
 
-  /* ======================================================== AI chain ===== */
+  /* ================================================== live context ===== */
+  // Everything the stat model cannot see: injuries, likely lineups, referee,
+  // weather, head-to-head. Fetched from ESPN's summary API (keyless, open
+  // CORS) the moment a match is opened, with Open-Meteo as the weather
+  // fallback — so a Thursday evening Europa League card is analysed with
+  // tonight's reality, not last night's numbers.
+  const ctxMem = new Map();          // matchKey -> {at, ctx}
+
+  async function fetchJSON(url, ms = 8000) {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: c.signal });
+      if (!r.ok) return null;
+      return await r.json();
+    } catch { return null; }
+    finally { clearTimeout(t); }
+  }
+
+  function parseSummaryContext(j, m) {
+    const ctx = { injuries: [], officials: [], lineup: null, weather: null, h2h: [] };
+    // injuries: [{athlete:{displayName,position}, status, team:{displayName}}] —
+    // ESPN has shipped a few shapes, take whatever looks like a person
+    for (const it of (j?.header?.injuries || j?.injuries || [])) {
+      const a = it.athlete || it.player || {};
+      const name = a.displayName || it.displayName || it.name;
+      if (!name) continue;
+      ctx.injuries.push({
+        name,
+        status: String(it.status || it.type || it.condition || ""),
+        team: (it.team && (it.team.displayName || it.team.name)) || "",
+        pos: (a.position && (a.position.abbreviation || a.position)) || "",
+      });
+    }
+    for (const o of (j?.gameInfo?.officials || [])) {
+      const name = o.displayName || o.name;
+      if (!name) continue;
+      ctx.officials.push({
+        name,
+        role: (o.position && (o.position.displayName || o.position)) || o.role || "",
+      });
+    }
+    const w = j?.gameInfo?.weather || j?.header?.weather || null;
+    if (w) {
+      const temp = w.temp?.celsius ?? w.temp?.fahrenheit ?? w.temperature ?? w.temp;
+      const desc = w.description || w.shortDescription || w.type || "";
+      if (temp != null || desc) {
+        ctx.weather = { temp: typeof temp === "number" ? Math.round(temp) : null, desc: String(desc) };
+      }
+    }
+    const lu = j?.boxscore?.startingLineups;
+    if (Array.isArray(lu) && lu.length) {
+      ctx.lineup = lu.map((t) => ({
+        team: t.team?.displayName || "",
+        players: (t.athletes || [])
+          .map((a) => a.athlete?.displayName || a.displayName).filter(Boolean),
+      })).filter((t) => t.players.length);
+    }
+    // head-to-head: ESPN summary carries the previous meetings
+    for (const g of (j?.headtohead || j?.headToHead || [])) {
+      if (!Array.isArray(ctx.h2h) || ctx.h2h.length >= 5) break;
+      const ht = g.homeTeam || g.home || {};
+      const at = g.awayTeam || g.away || {};
+      const hn = ht.displayName || ht.name;
+      const an = at.displayName || at.name;
+      const hs = ht.score ?? g.homeScore ?? g.hs;
+      const as = at.score ?? g.awayScore ?? g.as;
+      if (hn && an && hs != null && as != null) {
+        ctx.h2h.push({ date: String(g.date || "").slice(0, 10), hn, an, hs: +hs, as: +as });
+      }
+    }
+    return ctx;
+  }
+
+  async function weatherFor(venue, ts) {
+    const g = await fetchJSON(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(venue)}&count=1&language=en`, 6000);
+    const loc = g?.results?.[0];
+    if (!loc) return null;
+    const kick = new Date(ts * 1000);
+    const date = kick.toISOString().slice(0, 10);
+    const f = await fetchJSON(
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}`
+      + `&hourly=temperature_2m,precipitation_probability&start_date=${date}&end_date=${date}&timezone=auto`, 6000);
+    const hours = f?.hourly?.time;
+    if (!hours) return null;
+    let idx = hours.findIndex((h) => new Date(`${h}:00Z`).getUTCHours() >= kick.getUTCHours());
+    if (idx < 0) idx = 12;
+    return {
+      temp: Math.round(f.hourly.temperature_2m[idx]),
+      desc: `${f.hourly.precipitation_probability?.[idx] ?? 0}% precip`,
+    };
+  }
+
+  async function loadContext(m, force = false) {
+    if (!m || m.sport !== "football") return null;
+    const hit = ctxMem.get(m.key);
+    if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.ctx;
+    const evId = String(m.key).replace(/^espn-/, "");
+    const keys = LEAGUE_KEYS[m.league] || [];
+    let ctx = null;
+    for (const k of keys) {
+      const j = await fetchJSON(
+        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${k}/summary?event=${evId}`);
+      if (j && (j.header || j.boxscore)) { ctx = parseSummaryContext(j, m); break; }
+    }
+    if (!ctx) ctx = { injuries: [], officials: [], lineup: null, weather: null, h2h: [] };
+    if (!ctx.weather && m.venue) ctx.weather = await weatherFor(m.venue, m.ts);
+    ctxMem.set(m.key, { at: Date.now(), ctx });
+    return ctx;
+  }
+
+  function getContext(m) {
+    return (ctxMem.get(m.key) || {}).ctx || null;
+  }
+
+  function h2hSummary(ctx, m) {
+    if (!ctx?.h2h?.length) return "";
+    let w = 0, d = 0, l = 0;
+    for (const g of ctx.h2h) {
+      const mine = g.hn === m.home.name ? g.hs : g.as;
+      const opp = g.hn === m.home.name ? g.as : g.hs;
+      if (mine > opp) w++; else if (mine === opp) d++; else l++;
+    }
+    return `${m.home.name}: ${w}W ${d}D ${l}L in the last ${ctx.h2h.length} meetings`;
+  }
+
+  function renderContext(ctx) {
+    const el = $("ctxBody");
+    if (!el) return;
+    if (!ctx) {
+      el.innerHTML = `<div class="ot-note">Live context unavailable for this fixture
+        (source blocked or nothing published yet). The AI still analyses the stats.</div>`;
+      return;
+    }
+    const cards = [];
+    if (ctx.injuries.length) {
+      const byTeam = new Map();
+      for (const i of ctx.injuries) {
+        const t = i.team || "?";
+        if (!byTeam.has(t)) byTeam.set(t, []);
+        byTeam.get(t).push(`<b>${esc(i.name)}</b>${i.pos ? ` <span style="color:var(--dim)">${esc(i.pos)}</span>` : ""} <span class="inj-st">${esc(i.status || "flagged")}</span>`);
+      }
+      cards.push(`<div class="ctx-card"><h5>🏥 Injuries &amp; absences</h5>
+        ${[...byTeam].map(([t, list]) => `<div class="line"><b>${esc(t)}</b><br>${list.join("<br>")}</div>`).join("")}</div>`);
+    } else {
+      cards.push(`<div class="ctx-card"><h5>🏥 Injuries &amp; absences</h5>
+        <div class="line">None published for either side — both squads look intact.</div></div>`);
+    }
+    if (ctx.lineup?.length) {
+      cards.push(`<div class="ctx-card"><h5>📋 Lineups</h5>
+        ${ctx.lineup.map((t) => `<div class="line"><b>${esc(t.team)}</b> — ${t.players.length} listed<br>
+          <span style="color:var(--dim)">${esc(t.players.slice(0, 11).join(", "))}</span></div>`).join("")}</div>`);
+    }
+    if (ctx.officials.length) {
+      cards.push(`<div class="ctx-card"><h5>⚖️ Officials</h5>
+        ${ctx.officials.map((o) => `<div class="line"><b>${esc(o.name)}</b>${o.role ? ` · ${esc(o.role)}` : ""}</div>`).join("")}</div>`);
+    }
+    if (ctx.weather) {
+      cards.push(`<div class="ctx-card"><h5>🌤 Weather</h5>
+        <div class="line"><b>${ctx.weather.temp != null ? `${ctx.weather.temp}°C` : "—"}</b>
+        ${ctx.weather.desc ? ` · ${esc(ctx.weather.desc)}` : ""}<br>
+        <span style="color:var(--dim)">${esc(current?.venue || "")}</span></div></div>`);
+    }
+    if (ctx.h2h?.length) {
+      cards.push(`<div class="ctx-card"><h5>📜 Head-to-head</h5>
+        <div class="line"><b>${esc(h2hSummary(ctx, current))}</b></div>
+        ${ctx.h2h.map((g) => `<div class="line h2h-row">${esc(g.date)} · ${esc(g.hn)} <b>${g.hs}–${g.as}</b> ${esc(g.an)}</div>`).join("")}</div>`);
+    }
+    el.innerHTML = `<div class="ctx-grid">${cards.join("")}</div>`;
+  }
+
+
   function withTimeout(ms) {
     const c = new AbortController();
     const t = setTimeout(() => c.abort(), ms);
@@ -864,10 +1087,45 @@
       bits.push(`First-half goal rate: ${m.home.name} ${m.timing.home.htOver05Pct}%, `
         + `${m.away.name} ${m.timing.away.htOver05Pct}%.`);
     }
-    return `You are a careful sports betting analyst. ${bits.join(" ")}\n`
+    // ---- live context: the whole point of the AI layer ------------------
+    const ctx = getContext(m);
+    let ctxBlock = "";
+    if (ctx) {
+      const cb = [];
+      if (ctx.injuries.length) {
+        cb.push(`Injuries/absences: ${ctx.injuries.map((i) =>
+          `${i.name}${i.status ? ` (${i.status})` : ""}${i.team ? ` of ${i.team}` : ""}`).join("; ")}.`);
+      } else {
+        cb.push("No injury news published for either side.");
+      }
+      if (ctx.lineup?.length) {
+        cb.push(`Lineups: ${ctx.lineup.map((t) =>
+          `${t.team} has ${t.players.length} players listed (${t.players.slice(0, 3).join(", ")}…)`).join("; ")}.`);
+      }
+      if (ctx.officials.length) cb.push(`Referee: ${ctx.officials[0].name}.`);
+      if (ctx.weather) {
+        cb.push(`Weather: ${ctx.weather.temp != null ? `${ctx.weather.temp}°C ` : ""}${ctx.weather.desc || ""}.`);
+      }
+      if (ctx.h2h?.length) {
+        cb.push(`Head-to-head (last ${ctx.h2h.length}): ${ctx.h2h.map((g) =>
+          `${g.hn} ${g.hs}-${g.as} ${g.an}`).join("; ")}.`);
+      }
+      if (m.form) {
+        cb.push(`Defensive form over last 10: ${m.away.name} concedes ${m.form.away.gaPer}/game, `
+          + `${m.home.name} concedes ${m.form.home.gaPer}/game — weigh each attack against that.`);
+      }
+      ctxBlock = `\nLive context beyond the stats:\n${cb.join(" ")}\n`;
+    }
+    return `You are a careful sports betting analyst who weighs live context, not just streaks. `
+      + `${bits.join(" ")}\n`
       + `Model top picks from historical hit rates:\n${lines.join("\n")}\n`
+      + ctxBlock
+      + `Judge each pick against the context: injuries that break a run, a stubborn opponent `
+      + `defence, referee cards, weather, lineups. Verdicts: BACK (context supports it), `
+      + `DOWNGRADE (weaker than the stats suggest), AVOID (context likely breaks it).\n`
       + `Reply with ONLY minified JSON, no prose or code fences: `
-      + `{"pick":"<one of the listed labels, or none>","score":"<home>-<away>","summary":"<max 40 words: which pick the data supports and the main risk>"}`;
+      + `{"verdicts":[{"pick":"<exact label from the list>","verdict":"BACK|DOWNGRADE|AVOID","reason":"<max 18 words>"}],`
+      + `"score":"<home>-<away>","summary":"<max 45 words: how the context changes the overall picture>"}`;
   }
 
   function parseAIJson(text) {
@@ -878,30 +1136,47 @@
       try {
         const o = JSON.parse(s.slice(i, j + 1));
         if (o && typeof o === "object") {
+          const verdicts = Array.isArray(o.verdicts)
+            ? o.verdicts.filter((v) => v && typeof v.pick === "string").map((v) => ({
+                pick: v.pick,
+                verdict: /^(downgrade|avoid|back)$/i.test(String(v.verdict || ""))
+                  ? String(v.verdict).toUpperCase() : "BACK",
+                reason: typeof v.reason === "string" ? v.reason : "",
+              }))
+            : null;
           return {
             pick: typeof o.pick === "string" ? o.pick : null,
             score: typeof o.score === "string" ? o.score : null,
             summary: typeof o.summary === "string" ? o.summary : s.slice(0, 400),
+            verdicts,
           };
         }
       } catch { /* fall through to raw text */ }
     }
-    return { pick: null, score: null, summary: s.slice(0, 400) };
+    return { pick: null, score: null, summary: s.slice(0, 400), verdicts: null };
   }
 
   function localAnalysis(m) {
     const p = (m.top3 || [])[0] || (m.pool || [])[0];
     if (!p) {
-      return { pick: "none", score: null,
+      return { pick: "none", score: null, verdicts: null,
         summary: "No stored history for this fixture yet — the model has nothing to price. Picks appear once a few games are on file." };
     }
+    const ctx = getContext(m);
+    const ctxBits = [];
+    if (ctx?.injuries?.length) {
+      ctxBits.push(`${ctx.injuries.length} player flagged (${ctx.injuries.slice(0, 3).map((i) => i.name).join(", ")})`);
+    }
+    if (ctx?.weather) ctxBits.push(`${ctx.weather.temp != null ? `${ctx.weather.temp}°C ` : ""}${ctx.weather.desc || ""}`.trim());
+    if (ctx?.h2h?.length) ctxBits.push(h2hSummary(ctx, m));
+    const ctxBit = ctxBits.length ? ` Context: ${ctxBits.join("; ")}.` : "";
     const formBit = (m.home.form || m.away.form)
       ? ` Form: ${m.home.name} ${m.home.form || "—"}, ${m.away.name} ${m.away.form || "—"}.` : "";
     return {
-      pick: p.label, score: null,
+      pick: p.label, score: null, verdicts: null,
       summary: `Local analysis (AI providers unavailable): ${p.label} leads at ${p.confidence}%`
         + `${p.hits != null ? ` — hit ${p.hits} of ${p.games} games` : ""}.`
-        + ` Safe odds ${p.safeOdds}; only take it if your book is at or above that.${formBit}`,
+        + ` Safe odds ${p.safeOdds}; only take it if your book is at or above that.${formBit}${ctxBit}`,
     };
   }
 
@@ -947,10 +1222,69 @@
     return { pick: best, n, total: results.length };
   }
 
+  // majority verdict per pick label across every model response
+  function verdictMap(res) {
+    const map = new Map();
+    for (const r of (res.results || [])) {
+      for (const v of (r.parsed?.verdicts || [])) {
+        const k = v.pick.trim().toLowerCase();
+        if (!map.has(k)) {
+          map.set(k, { counts: { BACK: 0, DOWNGRADE: 0, AVOID: 0 }, reasons: [], pick: v.pick });
+        }
+        const e = map.get(k);
+        e.counts[v.verdict] = (e.counts[v.verdict] || 0) + 1;
+        if (v.reason && e.reasons.length < 2) e.reasons.push(v.reason);
+      }
+    }
+    const out = new Map();
+    for (const [k, e] of map) {
+      let best = "BACK";
+      let n = -1;
+      for (const v of ["BACK", "DOWNGRADE", "AVOID"]) {
+        if ((e.counts[v] || 0) > n) { best = v; n = e.counts[v]; }
+      }
+      out.set(k, { verdict: best, reason: e.reasons.join(" · "), pick: e.pick });
+    }
+    return out;
+  }
+
+  function applyVerdicts(res) {
+    const vmap = verdictMap(res);
+    if (!vmap.size) return;
+    document.querySelectorAll("#ot-ai .hero-pick").forEach((el) => {
+      const v = vmap.get(String(el.dataset.pick || "").trim().toLowerCase());
+      if (!v) return;
+      const labelEl = el.querySelector(".hp-label");
+      if (labelEl && !labelEl.querySelector(".verdict")) {
+        const b = document.createElement("span");
+        b.className = `verdict ${v.verdict}`;
+        b.textContent = v.verdict;
+        b.title = v.reason || "";
+        labelEl.appendChild(b);
+      }
+      if (v.reason && !el.querySelector(".hp-vreason")) {
+        const rr = document.createElement("div");
+        rr.className = "hp-vreason";
+        rr.textContent = `AI: ${v.reason}`;
+        (el.children[1] || el).appendChild(rr);
+      }
+    });
+  }
+
+  function disagreeHtml(res) {
+    const first = document.querySelector("#ot-ai .hero-pick.first");
+    if (!first) return "";
+    const v = verdictMap(res).get(String(first.dataset.pick || "").trim().toLowerCase());
+    if (!v || v.verdict === "BACK") return "";
+    return `<div class="disagree">⚠️ The AI <b>${v.verdict === "AVOID" ? "AVOIDS" : "DOWNGRADES"}</b>
+      the model's top pick <b>${esc(first.dataset.pick)}</b>${v.reason ? ` — ${esc(v.reason)}` : ""}</div>`;
+  }
+
   function renderAIResult(res, cached) {
     const body = $("aiBody");
     if (!body) return;
     renderProvChips(res.used || [], res.local);
+    const dis = disagreeHtml(res);
     const ag = agreementOf(res.results);
     let head;
     if (res.local) {
@@ -967,13 +1301,24 @@
       <div class="ai-meta">${esc(r.provider)}${r.parsed.score ? ` · predicted ${esc(r.parsed.score)}` : ""}</div>`).join("");
     const failed = (res.failed || []).length
       ? `<div class="ai-meta" style="margin-top:6px">failed over: ${esc(res.failed.join(", "))}</div>` : "";
-    body.innerHTML = `${head}${summaries}${failed}
+    body.innerHTML = `${dis}${head}${summaries}${failed}
       <div class="ai-actions">
         <button class="btn-solid" id="aiRegen">${cached ? "Regenerate" : "Ask again"}</button>
         <button class="btn-ghost" id="aiSettings2">Providers</button>
       </div>`;
-    $("aiRegen").onclick = () => generateAI(true);
+    $("aiRegen").onclick = () => {
+      // regenerate = fresh verdicts AND fresh context (lineups/injuries move
+      // close to kickoff, so never serve a stale one with a new analysis)
+      if (current && current.sport === "football") {
+        const el = $("ctxBody");
+        if (el) el.innerHTML = `<div class="ai-thinking"><span class="spin"></span>
+          Reloading injuries, lineups, officials, H2H, weather…</div>`;
+        loadContext(current, true).then((c) => { if (current) renderContext(c); });
+      }
+      generateAI(true);
+    };
     $("aiSettings2").onclick = openAiSheet;
+    applyVerdicts(res);
   }
 
   async function generateAI(force) {
