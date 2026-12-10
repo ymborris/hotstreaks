@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Hot Streaks — Football form dashboard</title>
+  <title>Hot Streaks — AI match outlook &amp; form dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="app.css" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -587,7 +588,40 @@ tr:hover td { background: #171b24; }
 </head>
 <body>
   <div class="backdrop" id="backdrop"></div>
-  <div class="app">
+
+  <!-- ================= HOME: the match feed ================= -->
+  <section class="view on" id="view-home">
+    <header class="home-head">
+      <div class="brand">
+        <div class="logo">HS</div>
+        <div>
+          <h1>Hot Streaks</h1>
+          <p id="homeSub">AI match picks · kickoffs WAT</p>
+        </div>
+      </div>
+      <button class="icon-btn" id="aiSettingsBtn" title="AI settings" aria-label="AI settings">⚙</button>
+    </header>
+    <div class="chips home-sports" id="homeSports"></div>
+    <div id="homeFeed" class="home-feed"><div class="empty">Loading matches…</div></div>
+  </section>
+
+  <!-- ================= MATCH OUTLOOK ================= -->
+  <section class="view" id="view-outlook">
+    <div class="outlook-bar">
+      <button class="back-btn" id="outlookBack">← Back</button>
+      <span class="outlook-kicker" id="outlookKicker"></span>
+    </div>
+    <header class="outlook-head" id="outlookHead"></header>
+    <nav class="tabs outlook-tabs" id="outlookTabs">
+      <button data-ot="ai" class="active">AI outlook</button>
+      <button data-ot="data">Match data</button>
+    </nav>
+    <div class="ot-panel on" id="ot-ai"></div>
+    <div class="ot-panel" id="ot-data"></div>
+  </section>
+
+  <!-- ============ STREAKS DASHBOARD (the original site) ============ -->
+  <div class="app hidden" id="view-streaks">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="logo">HS</div>
@@ -773,6 +807,51 @@ tr:hover td { background: #171b24; }
 
     </main>
   </div>
+
+  <!-- ================= TRACK: starred picks ================= -->
+  <section class="view" id="view-track">
+    <header class="home-head">
+      <div class="brand">
+        <div class="logo">★</div>
+        <div>
+          <h1>Track</h1>
+          <p>Your starred picks, one list</p>
+        </div>
+      </div>
+    </header>
+    <div id="trackList" class="home-feed"></div>
+    <p class="note track-note">Starred picks are stored on this device only. Odds are
+      <b>nightly model estimates</b>, not live bookmaker quotes — always compare with
+      your book's price; only take a leg at or above the safe odds.</p>
+  </section>
+
+  <!-- ================= BOTTOM NAV ================= -->
+  <nav class="botnav" id="botnav" aria-label="Main">
+    <button data-view="home" class="active"><span class="bn-ico">🏠</span>Home</button>
+    <button data-view="streaks"><span class="bn-ico">🔥</span>Streaks</button>
+    <button data-view="track"><span class="bn-ico">★</span>Track<i class="bn-badge hidden" id="trackBadge">0</i></button>
+  </nav>
+
+  <!-- AI settings sheet -->
+  <div class="sheet hidden" id="aiSheet" role="dialog" aria-modal="true">
+    <div class="sheet-card">
+      <div class="sheet-head"><h3>AI outlook settings</h3><button class="icon-btn" id="aiSheetClose">✕</button></div>
+      <p class="sheet-note">The outlook fans out across <b>every free AI available in your
+        browser</b> and automatically fails over to the next one when a quota runs out or a
+        provider is down. Keyless providers work out of the box; paste optional keys to add
+        more. If all providers fail, a local analysis from the stored model data is shown
+        instead — the panel never comes up empty.</p>
+      <label>Google AI Studio (Gemini) key<input id="keyGemini" type="password" placeholder="AIza…" autocomplete="off" /></label>
+      <label>Groq key<input id="keyGroq" type="password" placeholder="gsk_…" autocomplete="off" /></label>
+      <label>OpenRouter key<input id="keyOpenRouter" type="password" placeholder="sk-or-…" autocomplete="off" /></label>
+      <div class="sheet-actions">
+        <button class="btn-ghost" id="aiKeysClear">Clear keys</button>
+        <button class="btn-solid" id="aiKeysSave">Save</button>
+      </div>
+      <div class="sheet-providers" id="aiProviderList"></div>
+    </div>
+  </div>
+
     <script>
 const PAGE = 120;
 const SORTS = {
@@ -1698,7 +1777,9 @@ async function loadData() {
   return res.json();
 }
 
-async function init() {
+// The dashboard boots lazily now: Home (app.js) loads first and the 16 MB
+// streaks.json is only fetched the first time the Streaks tab is opened.
+function bindUI() {
   bind();
   bindTapProbe();
   renderChips();
@@ -1709,13 +1790,20 @@ async function init() {
       renderAccas(a.accumulators || [], a);
     }
   }).catch(() => {});
+}
+
+async function ensureStreaks() {
+  if (footballData) {
+    await selectSport(state.sport);
+    return true;
+  }
   try {
     state.data = await loadData();
   } catch (err) {
     $("subtitle").textContent = (location.protocol === "file:")
       ? "Opened as a local file, so the browser blocks loading data/streaks.json. Serve the folder (python3 -m http.server) or use the live site."
       : "Could not load data/streaks.json — it is rebuilt nightly by GitHub Actions; check the Actions tab if this persists.";
-    return;
+    throw err;
   }
   footballData = applyStars(state.data);
   $("subtitle").textContent = `${state.data.streakCount} runs · ${state.data.teamCount} teams · ${state.data.eventCount} matches · as of ${state.data.asOf} · kickoffs WAT`;
@@ -1734,9 +1822,11 @@ async function init() {
       }
     }
   }).catch(() => {});
+  return true;
 }
 
-init();
+bindUI();
+window.HS_DASH = { ensureStreaks, selectSport };
 
   </script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
