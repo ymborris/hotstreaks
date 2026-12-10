@@ -390,8 +390,9 @@
   const matchingRuns = (c) => (c.runs || []).filter((r) =>
     (!hf.market || r.market === hf.market) && (!hf.polarity || r.polarity === hf.polarity) &&
     (!hf.min || r.length >= +hf.min));
+  let homeRange = { from: 0, to: 24 };
   const HOME_WHEN = [["all", "Any kickoff"], ["1", "Next 1h"], ["3", "Next 3h"], ["6", "Next 6h"],
-    ["12", "Next 12h"], ["24", "Next 24h"], ["72", "3 days"], ["168", "7 days"], ["720", "30 days"]];
+    ["12", "Next 12h"], ["24", "Next 24h"], ["72", "3 days"], ["168", "7 days"], ["720", "30 days"], ["custom", "Custom range"]];
   const HOME_SORT = [["kickoff", "Kickoff"], ["likely", "Most likely"], ["league", "League"], ["length", "Longest streak"], ["runs", "Most streaks"], ["team", "Team"]];
 
   const HOME_STATUS = [["upcoming", "Upcoming"], ["started", "Started"], ["all", "All matches"]];
@@ -399,6 +400,7 @@
     $("homeStatus").innerHTML = HOME_STATUS.map(([key, label]) =>
       `<button type="button" class="chip ${hf.status === key ? "active" : ""}" data-status="${key}" aria-pressed="${hf.status === key}">${label}</button>`).join("");
     $("homeStartedNote").hidden = hf.status === "upcoming";
+    $("homeCustomRange").hidden = hf.when !== "custom" || hf.status === "started";
     const sort = $("homeSort");
     if (sort) {
       sort.innerHTML = HOME_SORT.map(([k, l]) =>
@@ -419,6 +421,18 @@
       hf.status = button.dataset.status;
       renderHomeFilters();
       $("homeStatus").querySelector(`[data-status="${hf.status}"]`)?.focus();
+      renderHome();
+    });
+    $("homeCustomRange").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const from = $("homeRangeFrom").valueAsNumber;
+      const to = $("homeRangeTo").valueAsNumber;
+      if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) {
+        $("homeRangeNote").textContent = "End must be later than start.";
+        return;
+      }
+      homeRange = { from, to };
+      $("homeRangeNote").textContent = `Applied: ${from}–${to} hours from now.`;
       renderHome();
     });
     $("homeAdvanced").addEventListener("toggle", (e) => {
@@ -622,7 +636,7 @@
       </div>`;
     };
     const notes = lossNotes(m);
-    const picks = hf.type ? homeMarketPanel(m) : (pr.opt || pr.safe)
+    const picks = (pr.opt || pr.safe)
       ? `${lane(pr.opt, "opt")}${lane(pr.safe, "safe")}`
       : notes.length ? "" : `<div class="no-picks">No priced picks for this fixture.</div>`;
     return `<article class="mcard" data-open="${esc(m.key)}">
@@ -633,12 +647,15 @@
         <span class="vs">VS</span>
         <div class="tm away"><b>${esc(m.away.name)}</b><div class="form-dots">${formDots(m.away.form, true)}</div></div>
       </div>
-      <div class="picks">
-        <div class="picks-head"><span>${hf.type ? esc(marketName(hf.type)) : "AI top picks"}</span>
-          ${hf.type ? "" : `<span class="legend">approx odds (&gt;) · optimistic first</span>`}</div>
-        ${picks}
-        ${(hf.type ? [] : notes).map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
+      <div class="home-card-columns">
+        <div class="picks home-card-pair">
+          <div class="picks-head"><span>Optimistic / Safe</span><span class="legend">approx odds (&gt;)</span></div>
+          ${picks}
+          ${notes.map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
+        </div>
+        <div class="picks home-card-top3" data-home-top3>${homeTopThree(m)}</div>
       </div>
+      ${hf.type ? `<div class="home-card-market">${homeMarketPanel(m)}</div>` : ""}
       <button class="open-outlook">View match outlook →</button>
     </article>`;
   }
@@ -663,8 +680,10 @@
     if (runFilter) cards = cards.filter((c) => matchingRuns(c).length);
     // kickoff window (streaks-dashboard style)
     if (hf.status !== "started" && hf.when !== "all") {
-      const end = now + (+hf.when) * 3600;
-      cards = cards.filter((c) => (c.ts || 0) <= end);
+      const custom = hf.when === "custom";
+      const end = now + (custom ? homeRange.to : +hf.when) * 3600;
+      const start = custom ? now + homeRange.from * 3600 : -Infinity;
+      cards = cards.filter((c) => c.ts >= start && c.ts <= end);
     }
     if (hf.picks) cards = cards.filter((c) => hf.type ? Boolean(homeCandidate(c)) : (c.top3 || []).length > 0);
     if (hf.q) {
@@ -738,8 +757,9 @@
     tickCountdowns();
     const next = (hf.status === "started" ? scope : cards).reduce((earliest, c) =>
       isUpcoming(c, now) ? Math.min(earliest, c.ts) : earliest, Infinity);
-    if (Number.isFinite(next)) {
-      homeKickoffTimer = setTimeout(renderHome, Math.max(0, Math.ceil(next * 1000 - Date.now())));
+    const refresh = hf.when === "custom" && hf.status !== "started" ? Math.min(next, now + 30) : next;
+    if (Number.isFinite(refresh)) {
+      homeKickoffTimer = setTimeout(renderHome, Math.max(0, Math.ceil(refresh * 1000 - Date.now())));
     }
   }
 
@@ -1241,6 +1261,18 @@
   const SUG_MARKETS = Object.keys(ANALYSIS_MARKETS);
   const pendingSuggestions = new Map();
   const homeAnalysis = new Set();
+
+  const homeRankingBusy = new Set();
+  const homeRankingTried = new Set();
+  function homeTopThree(m) {
+    const reviewed = sugCache.get(m.key);
+    const busy = homeRankingBusy.has(m.key);
+    const items = reviewed?.items || localSuggestions(m);
+    const best = items.slice().sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
+    return `<div class="picks-head"><span>Top 3 suggestions</span></div>
+      ${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "Model" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : ""}</small></li>`).join("")}</ol>` : `<div class="no-picks">Not enough data for suggestions.</div>`}
+      ${best.some((p) => p.local) ? `<button type="button" class="chip home-rank-button" data-home-rank="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Reviewing…" : homeRankingTried.has(m.key) ? "Retry AI review" : "Review with AI"}</button>` : ""}`;
+  }
 
   function homeCandidate(m) {
     if (m.sport !== "football") return sportSuggestion(m, hf.type, lineFilter);
@@ -2270,6 +2302,20 @@
 
     // delegated clicks: open outlook, star picks, metric sheets, track actions
     document.addEventListener("click", (e) => {
+      const rank = e.target.closest("[data-home-rank]");
+      if (rank) {
+        const m = allCards.find((c) => c.key === rank.dataset.homeRank);
+        if (!m || homeRankingBusy.has(m.key)) return;
+        const refresh = () => {
+          const card = [...$("homeFeed").querySelectorAll(".mcard")].find((el) => el.dataset.open === m.key);
+          const panel = card?.querySelector("[data-home-top3]");
+          if (panel) panel.innerHTML = homeTopThree(m);
+        };
+        homeRankingBusy.add(m.key);
+        refresh();
+        loadAiSuggestions(m, true).finally(() => { homeRankingBusy.delete(m.key); homeRankingTried.add(m.key); refresh(); });
+        return;
+      }
       const review = e.target.closest("[data-home-analyze]");
       if (review) {
         const m = allCards.find((c) => c.key === review.dataset.homeAnalyze);

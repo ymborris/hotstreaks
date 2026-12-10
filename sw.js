@@ -1,6 +1,6 @@
-const SHELL = 'hotstreaks-shell-v5';
+const SHELL = 'hotstreaks-shell-v6';
 const root = new URL(self.registration.scope);
-const assets = ['./', 'app.css?v=desktop-outlook', 'app.js?v=desktop-outlook',
+const assets = ['./', 'app.css?v=home-top-three', 'app.js?v=home-top-three',
   'pwa.js?v=1', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const urls = new Set(assets.map((path) => new URL(path, root).href));
 
