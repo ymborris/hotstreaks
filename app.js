@@ -74,7 +74,7 @@
 
   function cdText(ts) {
     const hrs = (ts * 1000 - Date.now()) / 3600e3;
-    if (hrs < -1) return "started";
+    if (hrs <= 0) return "started";
     if (hrs < 1) return `${Math.max(0, Math.round(hrs * 60))}m`;
     if (hrs < 48) return `${hrs.toFixed(1)}h`;
     return `${(hrs / 24).toFixed(1)}d`;
@@ -478,15 +478,20 @@
     </article>`;
   }
 
+  let homeKickoffTimer;
+  const isUpcoming = (c, now) => Number.isFinite(c.ts) && c.ts > now;
+
   function renderHome() {
+    clearTimeout(homeKickoffTimer);
+    const now = Date.now() / 1000;
     refreshHomeOptions();
-    let cards = homeScope();
+    let cards = homeScope().filter((c) => isUpcoming(c, now));
     const runFilter = hf.market || hf.polarity || hf.type || hf.min;
     if (hf.league) cards = cards.filter((c) => c.league === hf.league);
     if (runFilter) cards = cards.filter((c) => matchingRuns(c).length);
     // kickoff window (streaks-dashboard style)
     if (hf.when !== "all") {
-      const end = Date.now() / 1000 + (+hf.when) * 3600;
+      const end = now + (+hf.when) * 3600;
       cards = cards.filter((c) => (c.ts || 0) <= end);
     }
     if (hf.picks) cards = cards.filter((c) => (c.top3 || []).length > 0);
@@ -518,9 +523,8 @@
         feed.innerHTML = `<div class="feed-empty"><b>No matches match those filters.</b><br>
           Clear the search or widen the kickoff window.</div>`;
       } else {
-        feed.innerHTML = `<div class="feed-empty"><b>No fixtures in the feed yet.</b><br>
-        The nightly pipeline rebuilds it from ESPN + the stored model — if this
-        persists, check the Actions tab. Other sports may still be loading…</div>`;
+        feed.innerHTML = `<div class="feed-empty"><b>No upcoming fixtures.</b><br>
+        Matches are removed from Home at their scheduled start time.</div>`;
       }
       const fr = $("feedRetry");
       if (fr) fr.onclick = retryFeed;
@@ -553,6 +557,10 @@
       ? `${cards.length} matches · ${withPicks} with AI picks · ${genTxt}`
       : `AI match picks · kickoffs WAT`;
     tickCountdowns();
+    const next = cards.reduce((earliest, c) => Math.min(earliest, c.ts), Infinity);
+    if (Number.isFinite(next)) {
+      homeKickoffTimer = setTimeout(renderHome, Math.max(0, Math.ceil(next * 1000 - Date.now())));
+    }
   }
 
   /* ----------------------------------------------------------- outlook -- */
@@ -2103,6 +2111,9 @@
         }
       } catch { /* other sports stay hidden; football feed already works */ }
     }, 250);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && allCards.length && $("view-home").classList.contains("on")) renderHome();
+    });
     setInterval(tickCountdowns, 30000);
   }
 
