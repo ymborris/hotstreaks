@@ -760,3 +760,31 @@
 .install-banner > div { flex: 1 1 155px; }
 .install-banner p { font-size: 13px; color: var(--muted); margin: 3px 0 0; }
 @media (max-width: 780px) { .install-banner { margin-inline: 12px; } }
+
+.ai-ranking { margin: 0 0 16px; padding-left: 28px; }
+.ai-ranking li { padding-left: 12px; }
+.ai-ranking li::marker { color: var(--hot-2); font-family: var(--mono); font-weight: 700; }
+.ai-ranking li > b { color: var(--good); margin-left: 8px; }
+
+/* Desktop workspace: use the available width rather than stretching a phone UI. */
+@media (min-width: 1000px) {
+  #view-home, #view-outlook, #view-track { width: min(100% - 72px, 1520px); margin-inline: auto; padding-bottom: 42px; }
+  .home-head, .home-sports, .home-feed, .install-banner,
+  .outlook-bar, .outlook-head, .outlook-tabs, .ot-panel { max-width: none; }
+  .home-head { padding-block: 26px 14px; }
+  .home-head h1 { font-size: 27px; }
+  .home-filters, .home-advanced, .home-when { padding-inline: 14px; }
+  .home-filter-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #homeFeed, #trackList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 14px; }
+  #homeFeed > :not(.mcard) { grid-column: 1 / -1; }
+  #homeFeed .mcard { margin: 0; display: flex; flex-direction: column; }
+  #homeFeed .open-outlook { margin-top: auto; }
+  #homeFeed .picks { margin-bottom: 12px; }
+  #homeFeed .day-label { margin-top: 14px; }
+  #ot-ai.on { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  #ot-ai.on > * { min-width: 0; }
+  #ot-aisug .sug-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  body { padding-top: 66px; }
+  .botnav { position: fixed; top: 10px; bottom: auto; width: max-content; }
+}
+@media (min-width: 1350px) { #homeFeed { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
