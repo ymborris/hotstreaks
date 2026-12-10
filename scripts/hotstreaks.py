@@ -946,9 +946,9 @@ TYPES: list[dict] = [
               op="<", team=True),
     # ---- other ------------------------------------------------------------
     # ---- handicap: the margin, straight off the stored score --------------
-    result_type("handicap_m15", "Covers -1.5 (wins by 2+)", "handicap", "hot",
+    result_type("handicap_m15", "Handicap -1.5 (wins by 2+)", "handicap", "hot",
                 lambda r: (r["gf"] - r["ga"]) >= 2, fmt=f_margin),
-    result_type("handicap_p15", "Covers +1.5 (not beaten by 2+)", "handicap", "hot",
+    result_type("handicap_p15", "Handicap +1.5 (not beaten by 2+)", "handicap", "hot",
                 lambda r: (r["ga"] - r["gf"]) <= 1, fmt=f_margin),
     # ---- other ------------------------------------------------------------
     line_type("offsides_o25", "Over 2.5 offsides", "other", "spicy", "offsides", 2.5, fmt=f_offsides),

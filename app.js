@@ -64,6 +64,7 @@
   let homeSport = "all";
   let current = null;          // match open in the outlook
   let aiBusy = false;
+  let aiAutoRetried = false; // one silent re-ask per outlook when providers rate-limit
 
   /* ------------------------------------------------------------- utils -- */
   // WAT (UTC+1) calendar date for a ms timestamp or now
@@ -245,13 +246,46 @@
       .join("");
   }
 
-  function pickRow(m, p, first) {
+  // plain-language pick labels — "Covers +1.5 (not beaten by 2+)" reads as
+  // "Handicap home +1.5": never say "covers", name the market plainly.
+  function lbl(p, side) {
+    const s = String((p && p.label) || "");
+    const m2 = /^Covers ([+-][\d.]+)(?:\s*\([^)]*\))?/.exec(s);
+    if (m2) {
+      const sd = side || (p && p.side && p.side !== "match" ? p.side : "");
+      return `Handicap${sd ? ` ${sd}` : ""} ${m2[1]}`;
+    }
+    return s;
+  }
+
+  // optimistic + safe as a PAIR of two different selections — different lines
+  // inside one market are fine, the identical pick twice is not.
+  function pairFor(m) {
+    const picks = [];
+    const seen = new Set();
+    const groups = [m?.top3 || [], m?.metrics?.home || [], m?.metrics?.away || [], m?.pool || []];
+    for (const g of groups) {
+      for (const p of g) {
+        if (p && p.type && !seen.has(p.type)) { seen.add(p.type); picks.push(p); }
+      }
+    }
+    if (!picks.length) return { opt: null, safe: null };
+    const opt = picks.filter((p) => +p.optimisticOdds >= 1.8)
+      .sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0] || picks[0];
+    const safe = picks.filter((p) => p.type !== opt.type)
+      .sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0] || null;
+    return { opt, safe };
+  }
+
+  function pickRow(m, p, first, role) {
+    const tag = role === "opt" ? `<span class="role-tag opt">OPTIMISTIC</span>`
+      : role === "safe" ? `<span class="role-tag safe">SAFE</span>` : "";
     return `<div class="pick${first ? " first" : ""}">
       <span class="rk">${first ? "1" : ""}</span>
-      <span class="plabel">${esc(p.label)}${p.side && p.side !== "match" ? `<span class="side-tag">${p.side}</span>` : ""}</span>
+      <span class="plabel">${tag}${esc(lbl(p))}${p.side && p.side !== "match" ? `<span class="side-tag">${p.side}</span>` : ""}</span>
       <span class="conf"><span class="num">${p.confidence}%</span>
         <span class="bar"><i style="width:${Math.min(100, p.confidence)}%"></i></span></span>
-      <span class="odds"><b>${p.safeOdds}</b> / ${p.optimisticOdds}${starBtn(m, p, "star-btn")}</span>
+      <span class="odds"><b>${p.optimisticOdds}</b> / ${p.safeOdds}${starBtn(m, p, "star-btn")}</span>
     </div>`;
   }
 
@@ -260,8 +294,10 @@
     const lgTag = other
       ? `<span class="lg-tag other">${SPORT_ICON[m.sport] || ""} ${esc(m.league)}</span>`
       : `<span class="lg-tag">${esc(m.league)}</span>`;
+    const pr = pairFor(m);
     const picks = m.top3.length
-      ? m.top3.map((p, i) => pickRow(m, p, i === 0)).join("")
+      ? m.top3.map((p, i) => pickRow(m, p, i === 0,
+          p.type === pr.opt?.type ? "opt" : p.type === pr.safe?.type ? "safe" : "")).join("")
       : `<div class="no-picks">No stored history for both teams yet — picks appear once the model has games on file.</div>`;
     return `<article class="mcard" data-open="${esc(m.key)}">
       <div class="mcard-top">${lgTag}<span>${esc(m.kickoffLabel)}</span>
@@ -273,7 +309,7 @@
       </div>
       <div class="picks">
         <div class="picks-head"><span>AI top picks</span>
-          <span class="legend">safe / optimistic odds</span></div>
+          <span class="legend">optimistic / safe odds</span></div>
         ${picks}
       </div>
       <button class="open-outlook">View match outlook →</button>
@@ -351,20 +387,22 @@
     renderData();
   }
 
-  function heroPick(m, p, i) {
+  function heroPick(m, p, i, role) {
     const why = p.hits != null
       ? `hit ${p.hits} of the last ${p.games} games`
       : (p.record ? `record ${p.record}` : "");
-    return `<div class="hero-pick${i === 0 ? " first" : ""}" data-pick="${esc(p.label)}">
+    const tag = role === "opt" ? `<span class="role-tag opt">OPTIMISTIC</span>`
+      : role === "safe" ? `<span class="role-tag safe">SAFE</span>` : "";
+    return `<div class="hero-pick${i === 0 ? " first" : ""}" data-pick="${esc(lbl(p))}">
       <div class="hp-rank">${i + 1}</div>
       <div>
-        <div class="hp-label">${esc(p.label)}${p.side && p.side !== "match" ? ` <span style="color:var(--muted);font-weight:500;font-size:12px">${esc(p.side)}</span>` : ""}</div>
+        <div class="hp-label">${tag}${esc(lbl(p))}${p.side && p.side !== "match" ? ` <span style="color:var(--muted);font-weight:500;font-size:12px">${esc(p.side)}</span>` : ""}</div>
         <div class="hp-why">${esc(why)}${p.team ? ` · ${esc(p.team)}` : ""}${p.starred ? " · ★ live streak" : ""}</div>
       </div>
       <div class="hp-right" style="display:flex;align-items:center;gap:10px">
         <div>
           <div class="hp-conf">${p.confidence}%</div>
-          <div class="hp-odds">safe <b>${p.safeOdds}</b> · opt ${p.optimisticOdds}</div>
+          <div class="hp-odds">opt <b>${p.optimisticOdds}</b> · safe ${p.safeOdds}</div>
         </div>
         ${starBtn(m, p, "hp-star")}
       </div>
@@ -373,11 +411,14 @@
   }
 
   function renderAI() {
+    aiAutoRetried = false;
     const m = current;
     const box = $("ot-ai");
     if (!m) { box.innerHTML = ""; return; }
     const heroes = m.top3.length
-      ? `<div class="top3-hero">${m.top3.map((p, i) => heroPick(m, p, i)).join("")}</div>`
+      ? (() => { const pr2 = pairFor(m);
+          return `<div class="top3-hero">${m.top3.map((p, i) => heroPick(m, p, i,
+            p.type === pr2.opt?.type ? "opt" : p.type === pr2.safe?.type ? "safe" : "")).join("")}</div>`; })()
       : `<div class="ot-note" style="margin-bottom:14px">No model picks for this fixture yet — both teams need games on file.</div>`;
     // the 3 highest-possibility options come FIRST — everything else follows
     const ctxSection = m.sport === "football" ? `
@@ -426,9 +467,9 @@
     if (!m.top3.length) return "The feed has no stored games for this fixture yet.";
     const p = m.top3[0];
     const bits = [];
-    bits.push(`<b>${esc(p.label)}</b> is the strongest line at <b>${p.confidence}%</b>`);
+    bits.push(`<b>${esc(lbl(p))}</b> is the strongest line at <b>${p.confidence}%</b>`);
     if (p.hits != null) bits.push(`— it landed in ${p.hits} of ${p.games} recent games`);
-    bits.push(`(safe price ≥ ${p.safeOdds}, break-even ${p.optimisticOdds} at the optimistic end).`);
+    bits.push(`(optimistic ≥ ${p.optimisticOdds} for the 1.80+ price, safe ≥ ${p.safeOdds}).`);
     if (m.form?.home?.gfPer != null) {
       bits.push(`Last-10 scoring: ${esc(m.home.name)} ${m.form.home.gfPer} goals/game vs ${esc(m.away.name)} ${m.form.away.gfPer}.`);
     }
@@ -460,9 +501,9 @@
     return `<div class="ot-section">
       <h4>More value — every market the model prices</h4>
       ${others.map((p) => `<div class="vrow" data-metric="${esc(p.type)}" data-side="${esc(p.side || "")}">
-        <span class="vr-label">${esc(p.label)}<span>${esc(p.team || p.side || "")}</span></span>
+        <span class="vr-label">${esc(lbl(p))}<span>${esc(p.team || p.side || "")}</span></span>
         <span class="vr-conf">${p.confidence}%</span>
-        <span class="vr-odds">${p.safeOdds} / ${p.optimisticOdds}</span>
+        <span class="vr-odds"><b>${p.optimisticOdds}</b> / ${p.safeOdds}</span>
       </div>`).join("")}
       <div class="ot-note" style="margin-top:6px">Tap any row for the full stat + recommendation.</div>
     </div>`;
@@ -505,7 +546,7 @@
       const rec = c.hits != null ? `${c.hits}/${c.games}` : (c.record || "");
       return `<button class="metric-chip${starred ? " starred" : ""}" data-metric="${esc(c.type)}" data-side="${esc(side)}">
         <span class="mc-market">${esc(c.marketLabel || c.market || "")}</span>
-        <span class="mc-label">${esc(c.label)}</span>
+        <span class="mc-label">${esc(lbl(c, side))}</span>
         <span class="mc-foot"><span>${rec}</span><span class="cf">${c.confidence}%</span></span>
       </button>`;
     }).join("")}</div>`;
@@ -560,14 +601,24 @@
           <span class="sub">${f?.home?.games ?? 0} / ${f?.away?.games ?? 0} games on file</span></div>
         <div class="cmp-legend"><span class="h"><i></i>${esc(m.home.name)}</span>
           <span class="a"><i></i>${esc(m.away.name)}</span></div>
-        ${f ? [
-          cmpRow("Total goals", f.home.gf, f.away.gf),
-          cmpRow("Conceded", f.home.ga, f.away.ga),
-          cmpRow("Goals / match", f.home.gfPer, f.away.gfPer),
-          cmpRow("xG / match", f.home.xgPer, f.away.xgPer),
-          cmpRow("Shots / match", f.home.shotsPer, f.away.shotsPer),
-          cmpRow("Possession", f.home.possPer, f.away.possPer, "%", true),
-        ].join("") : '<div class="ot-note">No stored games for this fixture yet.</div>'}
+        ${f ? (() => {
+          const rows = [
+            cmpRow("Total goals", f.home.gf, f.away.gf),
+            cmpRow("Conceded", f.home.ga, f.away.ga),
+            cmpRow("Goals / match", f.home.gfPer, f.away.gfPer),
+            cmpRow("xG / match", f.home.xgPer, f.away.xgPer),
+            cmpRow("Shots / match", f.home.shotsPer, f.away.shotsPer),
+            cmpRow("Possession", f.home.possPer, f.away.possPer, "%", true),
+          ];
+          const extra = [
+            ["Corners", "cornersPer"], ["Fouls", "foulsPer"], ["Cards", "cardsPer"],
+            ["Tackles", "tacklesPer"], ["Throw-ins", "throwsPer"], ["Saves", "savesPer"],
+          ];
+          for (const [label, k] of extra) {
+            if (f.home[k] != null || f.away[k] != null) rows.push(cmpRow(label, f.home[k], f.away[k]));
+          }
+          return rows.join("");
+        })() : '<div class="ot-note">No stored games for this fixture yet.</div>'}
       </div>
       ${timing?.home?.games ? `<div class="ot-section">
         <h4>Goal timing —1H vs 2H (honest halves, not 15-min slices)</h4>
@@ -623,15 +674,15 @@
         }</b><span>last ${(e.recent || []).length} games, most recent first</span></div></div>`
       : "";
     openSheet(`
-      <div class="sheet-head"><h3>${esc(e.label)}</h3>
+      <div class="sheet-head"><h3>${esc(lbl(e))}</h3>
         <button class="icon-btn" data-sheet-close>✕</button></div>
       <div class="ot-note">${esc(team)} · ${esc(e.marketLabel || e.market || "")} · ${esc(m.league)}</div>
       <div class="md-rec ${cls}">${esc(text)}</div>
       <div class="md-kv">
         <div><b>${conf}%</b><span>model confidence</span></div>
         <div><b>${rec}</b><span>hits${pct != null ? ` · ${pct}%` : ""}</span></div>
-        <div><b>${e.safeOdds}</b><span>safe odds (break-even −5.5%)</span></div>
-        <div><b>${e.optimisticOdds}</b><span>optimistic odds (floor 1.80)</span></div>
+        <div><b>${e.optimisticOdds}</b><span>optimistic odds (floor 1.80) — primary</span></div>
+        <div><b>${e.safeOdds}</b><span>safe odds (break-even −5.5%) — secondary</span></div>
       </div>
       ${ticks}
       <p class="md-why">The price is measured from this selection's own hit rate,
@@ -723,19 +774,33 @@
         lands here with its model odds.</div>`;
       return;
     }
-    box.innerHTML = entries.map(([k, t]) => `
+    box.innerHTML = entries.map(([k, t]) => {
+      const match = allCards.find((c) => c.key === t.matchKey);
+      const pr = match ? pairFor(match) : { opt: null, safe: null };
+      const opt = pr.opt || t.pick;
+      const safeLine = pr.safe
+        ? `<div class="tc-line"><span class="role-tag safe">SAFE</span>
+            ${esc(lbl(pr.safe))} <b>${pr.safe.safeOdds}</b>${t.pick.type === pr.safe.type ? " ★" : ""}</div>`
+        : `<div class="tc-line"><span class="role-tag safe">SAFE</span>
+            this pick at <b>${t.pick.safeOdds}</b> ★</div>`;
+      return `
       <div class="track-card" data-open-track="${esc(t.matchKey)}">
         <div>
           <div class="tc-match">${esc(t.matchLabel)}</div>
-          <div class="tc-meta">${SPORT_ICON[t.sport] || ""} ${esc(t.league)} · ${esc(t.kickoffLabel || t.date)} ·
-            <b>${esc(t.pick.label)}</b> ${t.pick.confidence}%</div>
+          <div class="tc-meta">${SPORT_ICON[t.sport] || ""} ${esc(t.league)} · ${esc(t.kickoffLabel || t.date)}</div>
+          <div class="tc-pair">
+            <div class="tc-line"><span class="role-tag opt">OPTIMISTIC</span>
+              ${esc(lbl(opt))} <b>${opt.optimisticOdds}</b>${t.pick.type === opt.type ? " ★" : ""}</div>
+            ${safeLine}
+          </div>
         </div>
         <div class="tc-right">
-          <div class="big">${t.pick.safeOdds}</div>
-          <div>safe · opt ${t.pick.optimisticOdds}</div>
+          <div class="big">${opt.optimisticOdds}</div>
+          <div>optimistic · safe ${pr.safe ? pr.safe.safeOdds : t.pick.safeOdds}</div>
           <button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button>
         </div>
-      </div>`).join("");
+      </div>`;
+    }).join("");
   }
 
   /* ================================================== live context ===== */
@@ -1211,8 +1276,8 @@
   function buildPrompt(m) {
     const picks = (m.top3 && m.top3.length ? m.top3 : (m.pool || []).slice(0, 3));
     const lines = picks.map((p, i) =>
-      `${i + 1}. ${p.label}${p.side && p.side !== "match" ? ` (${p.side})` : ""} — ${p.confidence}%`
-      + `${p.hits != null ? ` (${p.hits}/${p.games} last games)` : ""}, safe ${p.safeOdds}, optimistic ${p.optimisticOdds}`);
+      `${i + 1}. ${lbl(p)}${p.side && p.side !== "match" ? ` (${p.side})` : ""} — ${p.confidence}%`
+      + `${p.hits != null ? ` (${p.hits}/${p.games} last games)` : ""}, optimistic ${p.optimisticOdds}, safe ${p.safeOdds}`);
     const bits = [
       `Match: ${m.home.name} vs ${m.away.name} — ${m.league}, ${m.kickoffLabel} WAT.`,
     ];
@@ -1324,10 +1389,15 @@
     const formBit = (m.home.form || m.away.form)
       ? ` Form: ${m.home.name} ${m.home.form || "—"}, ${m.away.name} ${m.away.form || "—"}.` : "";
     return {
-      pick: p.label, score: null, verdicts: null,
-      summary: `Local analysis (AI providers unavailable): ${p.label} leads at ${p.confidence}%`
+      pick: lbl(p), score: null,
+      verdicts: (m.top3 || []).slice(0, 3).map((pp) => ({
+        pick: lbl(pp),
+        verdict: pp.confidence >= 75 ? "BACK" : pp.confidence >= 60 ? "DOWNGRADE" : "AVOID",
+        reason: `${pp.hits ?? "–"}/${pp.games ?? "–"} last games · model ${pp.confidence}% (local)`,
+      })),
+      summary: `Local analysis (AI providers unavailable): ${lbl(p)} leads at ${p.confidence}%`
         + `${p.hits != null ? ` — hit ${p.hits} of ${p.games} games` : ""}.`
-        + ` Safe odds ${p.safeOdds}; only take it if your book is at or above that.${formBit}${ctxBit}`,
+        + ` Optimistic ${p.optimisticOdds} · safe ${p.safeOdds} — only take it at or above the safe price.${formBit}${ctxBit}`,
     };
   }
 
@@ -1439,7 +1509,7 @@
     const ag = agreementOf(res.results);
     let head;
     if (res.local) {
-      head = `<div class="agreement">All AI providers were busy — showing the <b>local model analysis</b></div>`;
+      head = `<div class="agreement">The free AI providers are rate-limiting this device — retrying shortly. Showing the <b>local model analysis</b> meanwhile</div>`;
     } else if (ag.total > 1 && ag.n >= 2 && ag.pick) {
       head = `<div class="agreement"><b>${ag.n} of ${ag.total}</b> models agree on <b>${esc(ag.pick)}</b></div>`;
     } else if (ag.pick) {
@@ -1491,6 +1561,13 @@
       const res = await AI.analyze(m, 3);
       aiCacheSave(key, res);
       if (current && current.key === m.key) renderAIResult(res, false);
+      // providers rate-limiting (fresh keyless quota, busy pool): one silent
+      // re-ask after a short pause so a first-ever visit doesn't sit on the
+      // fallback — the local analysis stays on screen until it lands.
+      if (res.local && !aiAutoRetried && current && current.key === m.key) {
+        aiAutoRetried = true;
+        setTimeout(() => { if (current && aiBusy !== key) generateAI(true); }, 6000);
+      }
     } finally {
       if (aiBusy === key) aiBusy = null;
     }
