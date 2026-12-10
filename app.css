@@ -660,3 +660,9 @@
 .cmp-row .cr-top .vals .av { color: #7ec9ff; }
 .cr-bars .bar.h i { background: linear-gradient(90deg, #2fe08a, #7dffc4); box-shadow: 0 0 8px rgba(47, 224, 138, 0.45); }
 .cr-bars .bar.a i { background: linear-gradient(90deg, #38b6ff, #8ad4ff); box-shadow: 0 0 8px rgba(56, 182, 255, 0.45); }
+
+/* provider rows: unlinked keyed providers stay visible with a key link */
+.prov-row a.st { text-decoration: none; }
+.prov-row a.st.off { color: var(--today); border-color: rgba(255, 196, 84, 0.45); }
+.prov-row a.st.off:hover { background: rgba(255, 196, 84, 0.12); }
+.sheet-note a, label a { color: var(--hot-2); font-weight: 600; }
