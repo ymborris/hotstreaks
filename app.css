@@ -722,3 +722,41 @@
 .home-filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
 .home-filter-grid label { display: grid; gap: 4px; min-width: 0; }
 .home-filter-grid :is(select, input) { width: 100%; min-width: 0; }
+
+/* Day palette applies to both the app and the Streaks dashboard. */
+:root[data-theme="day"] {
+  color-scheme: light;
+  --bg: #f5f7fb;
+  --bg-elev: #fff;
+  --bg-elev-2: #e9eef6;
+  --line: #d5deea;
+  --line-2: #a5b1c3;
+  --text: #152237;
+  --muted: #475972;
+  --dim: #53637a;
+  --hot: #c54b08;
+  --hot-2: #9d4100;
+  --cold: #205fb8;
+  --cold-2: #20508d;
+  --spicy: #4c630b;
+  --spicy-2: #596919;
+  --good: #087448;
+  --bad: #af2d45;
+  --draw: #715b24;
+  --today: #805600;
+  --shadow: 0 16px 38px rgb(25 42 66 / 14%);
+}
+:root[data-theme="day"] :is(.botnav, .sidebar, .crest, .table-wrap, th) { background: var(--bg-elev); }
+:root[data-theme="day"] :is(tr:hover td, .chip.active, .seg button.active, .tabs button.active) {
+  background: var(--bg-elev-2); color: var(--text); border-color: var(--line-2);
+}
+:root[data-theme="day"] :is(.role-tag.opt, .pl-odds, .cmp-row .cr-top .vals .hv, .sug-pick b) { color: var(--good); }
+:root[data-theme="day"] :is(.role-tag.safe, .pair-lane.safe .pl-odds, .cmp-row .cr-top .vals .av) { color: var(--cold-2); }
+:root[data-theme="day"] :is(.md-rec.pass, .inj-st) { color: var(--bad); }
+:root[data-theme="day"] :is(.btn-solid, .bn-badge, .hero-pick.first .hp-rank, .pick.first .rk, .verdict.BACK, .verdict.DOWNGRADE) { color: white; }
+.home-head-actions { display: flex; gap: 6px; }
+.install-banner { max-width: 754px; margin: 4px auto 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-elev); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.install-banner[hidden] { display: none; }
+.install-banner > div { flex: 1 1 155px; }
+.install-banner p { font-size: 13px; color: var(--muted); margin: 3px 0 0; }
+@media (max-width: 780px) { .install-banner { margin-inline: 12px; } }
