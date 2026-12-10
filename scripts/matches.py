@@ -103,6 +103,7 @@ def espn_fixtures(days: int) -> list[dict]:
             out.append({
                 "id": fid,
                 "league": f["lg"],
+                "espnKey": f.get("key"),
                 "utc": f["utc"],
                 "ts": int(when.timestamp()),
                 "date": f["date"],
