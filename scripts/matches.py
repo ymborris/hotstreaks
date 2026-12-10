@@ -51,12 +51,27 @@ EXPLORER_MARKETS = [
     ("corners", "Corners"),
     ("cards", "Bookings"),
     ("fouls", "Fouls"),
-    ("shots", "Shots / xG"),
+    ("shots", "Total shots"),
+    ("shots_on_target", "Shots on target"),
+    ("xg", "Expected goals"),
+    ("saves", "Goalkeeper saves"),
     ("throws", "Throw-ins"),
     ("tackles", "Tackles"),
     ("handicap", "Handicap"),
     ("other", "Other"),
 ]
+
+TEAM_SCORE_TYPES = {"wins", "losses", "winless", "unbeaten", "scoring", "failed_score", "clean_sheets"}
+
+
+def analysis_market(t: dict) -> str:
+    return {"sot": "shots_on_target", "xg": "xg", "saves": "saves"}.get(t.get("key"), t["market"])
+
+
+def is_team_pick(t: dict) -> bool:
+    return (t.get("src") == "t" or t["scope"] != "any" or
+            t["id"] in TEAM_SCORE_TYPES or t["market"] == "handicap")
+
 
 MARGIN = 0.055          # same 5.5% margin as the Hotstreaks price book
 PROB_CAP = 0.90
@@ -165,6 +180,7 @@ def form_compare(rows_h: list[dict], rows_a: list[dict]) -> dict:
             "gaPer": avg([r["ga"] for r in r10]),
             "xgPer": avg([r["t"].get("xg") for r in r10]),
             "shotsPer": avg([r["t"].get("shots") for r in r10]),
+            "sotPer": avg([r["t"].get("sot") for r in r10]),
             "possPer": avg([r["t"].get("poss") for r in r10]),
             # last-10 per-game averages for the full stat sheet (corners,
             # fouls, bookings, tackles, throw-ins, keeper saves)
@@ -241,7 +257,7 @@ def metric_explorer(rows: list[dict], baselines: dict, league: str | None,
     """
     out: list[dict] = []
     for market, label in EXPLORER_MARKETS:
-        types = [t for t in HS.TYPES if t["market"] == market and scope_ok(t, is_home)]
+        types = [t for t in HS.TYPES if analysis_market(t) == market and scope_ok(t, is_home)]
         best = None
         for t in types:
             hits, n = HS.hit_stats(rows, t, t.get("scope", "any"))
@@ -251,6 +267,7 @@ def metric_explorer(rows: list[dict], baselines: dict, league: str | None,
             p, safe, optimistic = price(hits, n, base)
             cand = {
                 "type": t["id"], "label": t["label"], "market": market,
+                "side": ("home" if is_home else "away") if is_team_pick(t) else "match",
                 "hits": hits, "games": n, "pct": round(hits / n * 100, 1),
                 "confidence": round(p * 100, 1),
                 "safeOdds": safe, "optimisticOdds": optimistic,
@@ -280,7 +297,7 @@ def top3_picks(rows_h: list[dict], rows_a: list[dict], baselines: dict,
         base = baseline_for(baselines, league, t)
         p, safe, optimistic = price(hits, n, base)
         cands.append({
-            "type": t["id"], "label": t["label"], "market": t["market"],
+            "type": t["id"], "label": t["label"], "market": analysis_market(t),
             "side": side, "hits": hits, "games": n,
             "confidence": round(p * 100, 1),
             "safeOdds": safe, "optimisticOdds": optimistic,
@@ -289,23 +306,14 @@ def top3_picks(rows_h: list[dict], rows_a: list[dict], baselines: dict,
 
     done: set = set()
     for t in HS.TYPES:
-        src, scope = t.get("src"), t.get("scope", "any")
-        if src == "m" or (t["kind"] == "score" and scope == "any"):
-            if t["id"] in done:
-                continue
-            done.add(t["id"])
-            if rows_h:
-                add(t, rows_h, "match", leagues[0])
-        elif src == "t":
+        if is_team_pick(t):
             if rows_h and scope_ok(t, True):
                 add(t, rows_h, "home", leagues[0])
             if rows_a and scope_ok(t, False):
                 add(t, rows_a, "away", leagues[1])
-        else:  # score types scoped to a venue
-            if scope == "home" and rows_h:
-                add(t, rows_h, "home", leagues[0])
-            elif scope == "away" and rows_a:
-                add(t, rows_a, "away", leagues[1])
+        elif t["id"] not in done and rows_h:
+            done.add(t["id"])
+            add(t, rows_h, "match", leagues[0])
 
     cands.sort(key=lambda c: -c["confidence"])
     picks: list[dict] = []

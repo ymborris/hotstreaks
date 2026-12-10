@@ -63,7 +63,7 @@
   let allCards = [];
   const ANALYSIS_MARKETS = { corners: "Corners", fouls: "Fouls", cards: "Cards", goals: "Goals",
     tackles: "Tackles", throws: "Throw-ins", first_half_goals: "First-half goals",
-    first_half_corners: "First-half corners", saves: "Saves", shots: "Shots" };
+    first_half_corners: "First-half corners", saves: "Goalkeeper saves", shots: "Total shots", shots_on_target: "Shots on target" };
   let homeSport = "all";
   let current = null;          // match open in the outlook
   let aiBusy = false;
@@ -131,7 +131,7 @@
         matchLabel: `${m.home.name} vs ${m.away.name}`,
         league: m.league, ts: m.ts, date: m.date, kickoffLabel: m.kickoffLabel,
         pick: {
-          type: p.type, label: p.label, team: p.team || "",
+          type: p.type, label: p.label, market: p.market, side: p.side, team: p.team || m[p.side]?.name || "",
           confidence: p.confidence, safeOdds: p.safeOdds, optimisticOdds: p.optimisticOdds,
         },
         addedAt: Date.now(),
@@ -363,16 +363,51 @@
 
   // plain-language pick labels — "Covers +1.5 (not beaten by 2+)" reads as
   // "Handicap home +1.5": never say "covers", name the market plainly.
-  function lbl(p, side) {
-    const s = String((p && p.label) || "");
-    const m2 = /^Covers ([+-][\d.]+)(?:\s*\([^)]*\))?/.exec(s);
-    if (m2) {
-      const sd = side || (p && p.side && p.side !== "match" ? p.side : "");
-      return `Handicap${sd ? ` ${sd}` : ""} ${m2[1]}`;
-    }
-    return s;
+  function pickMarket(p) {
+    const type = p.type || "";
+    if (/^(?:(?:team|home|away|match)_)?sot_/.test(type) || /\b(?:SOT|shots on target)\b/i.test(p.label || "")) return "shots_on_target";
+    if (type.startsWith("saves_") || /\bsaves\b/i.test(p.label || "")) return "saves";
+    if (/\bshots\b/i.test(p.label || "")) return "shots";
+    if (type.includes("xg_")) return "xg";
+    if (type.startsWith("ht_")) return "first_half_goals";
+    return p.market;
   }
 
+  function pickSide(p, sampleSide) {
+    if (p.side && p.side !== "match") return p.side;
+    const type = p.type || "";
+    if (type.startsWith("home_")) return "home";
+    if (type.startsWith("away_")) return "away";
+    if (p.scope === "team" || /^(team|saves|ints|poss|handicap)_/.test(type) ||
+        /^(?:Team|Keeper) /i.test(p.label || "") || /^(?:wins|losses|winless|unbeaten|scoring|failed_score|clean_sheets)$/.test(type)) return sampleSide || (p.side === "match" ? "home" : "");
+    return "match";
+  }
+
+  function lbl(p, m, sampleSide) {
+    if (!p) return "";
+    const raw = String(p.label || "");
+    const side = pickSide(p, sampleSide);
+    const team = side === "match" ? "" : (p.team || m?.[side]?.name || "");
+    const market = pickMarket(p);
+    const line = /\b(over|under)\s+(\d+(?:\.\d+)?)/i.exec(raw);
+    const threshold = line ? `${line[1].toLowerCase()} ${line[2]}` : "";
+    if (line && market === "saves") return `${team ? `${team} goalkeeper` : "Goalkeeper"} saves — ${threshold}`;
+    if (line && market === "shots_on_target") return `${team || "Match"} shots on target — ${threshold}`;
+    if (line && market === "shots") return `${team || "Match"} total shots — ${threshold}`;
+    if (line && market === "first_half_goals") return `Match first-half goals — ${threshold}`;
+    if (line && market === "xg") return `${team || "Match"} expected goals (xG) — ${threshold}`;
+    if (line && ["goals", "corners", "fouls", "cards", "tackles", "throws"].includes(market)) {
+      const metric = /\byellows?\b/i.test(raw) ? "yellow cards" : ANALYSIS_MARKETS[market].toLowerCase();
+      return `${team || "Match"} total ${metric} — ${threshold}`;
+    }
+    const label = raw.replace(/^Covers /, "Handicap ").replace(/^(?:Team|Home|Away)\s+/i, "");
+    if (team && /^(?:(?:home|away)_)?wins$/.test(p.type)) return `${team} to win`;
+    if (team && /^(?:(?:home|away)_)?unbeaten$/.test(p.type)) return `${team} to win or draw`;
+    if (team) return `${team} — ${label}`;
+    if (p.type === "btts") return "Match — both teams to score";
+    if (p.type === "no_draw") return "Match — either team to win (no draw)";
+    return side === "match" ? `Match — ${label}` : label;
+  }
   // optimistic + safe as a PAIR of two different selections — different lines
   // inside one market are fine, the identical pick twice is not.
   // approximate-odds display: prices are model estimates, so they read as
@@ -397,7 +432,8 @@
   function pairFor(m) {
     const picks = [];
     const seen = new Set();
-    const groups = [m?.top3 || [], m?.metrics?.home || [], m?.metrics?.away || [], m?.pool || []];
+    const withSide = (side) => (m?.metrics?.[side] || []).map((p) => ({ ...p, side: pickSide(p, side) }));
+    const groups = [m?.top3 || [], withSide("home"), withSide("away"), m?.pool || []];
     for (const g of groups) {
       for (const p of g) {
         if (p && p.type && Number.isFinite(p.confidence) && p.confidence > 0 && !seen.has(p.type)) { seen.add(p.type); picks.push(p); }
@@ -416,7 +452,7 @@
       : role === "safe" ? `<span class="role-tag safe">SAFE</span>` : "";
     return `<div class="pick${first ? " first" : ""}">
       <span class="rk">${first ? "1" : ""}</span>
-      <span class="plabel">${tag}${esc(lbl(p))}${p.side && p.side !== "match" ? `<span class="side-tag">${p.side}</span>` : ""}</span>
+      <span class="plabel">${tag}${esc(lbl(p, m))}</span>
       <span class="conf"><span class="num">${p.confidence}%</span>
         <span class="bar"><i style="width:${Math.min(100, p.confidence)}%"></i></span></span>
       <span class="odds"><b>${p.optimisticOdds}</b> / ${p.safeOdds}${starBtn(m, p, "star-btn")}</span>
@@ -451,7 +487,7 @@
       return `<div class="pair-lane ${role}">
         <div class="pl-top">
           <span class="role-tag ${role}">${role === "opt" ? "OPTIMISTIC" : "SAFE"}</span>
-          <span class="pl-name">${esc(lbl(p))}${p.side && p.side !== "match" ? `<span class="side-tag">${p.side}</span>` : ""}</span>
+          <span class="pl-name">${esc(lbl(p, m))}</span>
           ${starBtn(m, p, "star-btn")}
           <span class="pl-odds">${odds}</span>
         </div>
@@ -534,7 +570,7 @@
     } else if (hf.view === "table") {
       feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(ANALYSIS_MARKETS[hf.type] || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
         const { opt, safe, optOdds } = pairFor(c);
-        const lines = [opt && `Optimistic: ${lbl(opt)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
+        const lines = [opt && `Optimistic: ${lbl(opt, c)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe, c)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
         return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}</td><td>${hf.type ? homeMarketPanel(c) : lines.map(esc).join("<br>") || "—"}</td></tr>`;
       }).join("")}</tbody></table></div>`;
     } else {
@@ -567,9 +603,12 @@
   }
 
   /* ----------------------------------------------------------- outlook -- */
-  function openOutlook(key) {
+  let outlookReturn;
+  function openOutlook(key, trigger) {
     const m = allCards.find((c) => c.key === key);
     if (!m) return;
+    const from = ["home", "track"].find((view) => $(`view-${view}`).classList.contains("on"));
+    if (from) outlookReturn = { from, key, y: window.scrollY, top: trigger?.getBoundingClientRect().top };
     current = m;
     renderOutlook();
     showView("outlook");
@@ -603,10 +642,10 @@
       : (p.record ? `record ${p.record}` : "");
     const tag = role === "opt" ? `<span class="role-tag opt">OPTIMISTIC</span>`
       : role === "safe" ? `<span class="role-tag safe">SAFE</span>` : "";
-    return `<div class="hero-pick${i === 0 ? " first" : ""}" data-pick="${esc(lbl(p))}">
+    return `<div class="hero-pick${i === 0 ? " first" : ""}" data-pick="${esc(lbl(p, m))}">
       <div class="hp-rank">${i + 1}</div>
       <div>
-        <div class="hp-label">${tag}${esc(lbl(p))}${p.side && p.side !== "match" ? ` <span style="color:var(--muted);font-weight:500;font-size:12px">${esc(p.side)}</span>` : ""}</div>
+        <div class="hp-label">${tag}${esc(lbl(p, m))}</div>
         <div class="hp-why">${esc(why)}${p.team ? ` · ${esc(p.team)}` : ""}${p.starred ? " · ★ live streak" : ""}</div>
       </div>
       <div class="hp-right" style="display:flex;align-items:center;gap:10px">
@@ -684,7 +723,7 @@
     if (!m.top3.length) return "The feed has no stored games for this fixture yet.";
     const p = m.top3[0];
     const bits = [];
-    bits.push(`<b>${esc(lbl(p))}</b> is the strongest line at <b>${p.confidence}%</b>`);
+    bits.push(`<b>${esc(lbl(p, m))}</b> is the strongest line at <b>${p.confidence}%</b>`);
     if (p.hits != null) bits.push(`— it landed in ${p.hits} of ${p.games} recent games`);
     bits.push(`(optimistic ≥ ${p.optimisticOdds} for the 1.80+ price, safe ≥ ${p.safeOdds}).`);
     if (m.form?.home?.gfPer != null) {
@@ -702,7 +741,7 @@
       const out = [];
       for (const side of ["home", "away"]) {
         for (const c of (m.metrics[side] || [])) {
-          out.push({ ...c, side, team: side === "home" ? m.home.name : m.away.name });
+          out.push({ ...c, side: pickSide(c, side), sampleSide: side });
         }
       }
       out.sort((a, b) => b.confidence - a.confidence);
@@ -717,8 +756,8 @@
     if (!others.length) return "";
     return `<div class="ot-section">
       <h4>More value — every market the model prices</h4>
-      ${others.map((p) => `<div class="vrow" data-metric="${esc(p.type)}" data-side="${esc(p.side || "")}">
-        <span class="vr-label">${esc(lbl(p))}<span>${esc(p.team || p.side || "")}</span></span>
+      ${others.map((p) => `<div class="vrow" data-metric="${esc(p.type)}" data-side="${esc(p.sampleSide || p.side || "")}">
+        <span class="vr-label">${esc(lbl(p, m))}</span>
         <span class="vr-conf">${p.confidence}%</span>
         <span class="vr-odds">${appx(p.safeOdds)}</span>
       </div>`).join("")}
@@ -763,7 +802,7 @@
       const rec = c.hits != null ? `${c.hits}/${c.games}` : (c.record || "");
       return `<button class="metric-chip${starred ? " starred" : ""}" data-metric="${esc(c.type)}" data-side="${esc(side)}">
         <span class="mc-market">${esc(c.marketLabel || c.market || "")}</span>
-        <span class="mc-label">${esc(lbl(c, side))}</span>
+        <span class="mc-label">${esc(lbl(c, m, side))}</span>
         <span class="mc-foot"><span>${rec}</span><span class="cf">${c.confidence}%</span></span>
       </button>`;
     }).join("")}</div>`;
@@ -824,7 +863,8 @@
             cmpRow("Conceded", f.home.ga, f.away.ga),
             cmpRow("Goals / match", f.home.gfPer, f.away.gfPer),
             cmpRow("xG / match", f.home.xgPer, f.away.xgPer),
-            cmpRow("Shots / match", f.home.shotsPer, f.away.shotsPer),
+            cmpRow("Total shots / match", f.home.shotsPer, f.away.shotsPer),
+            cmpRow("Shots on target / match", f.home.sotPer, f.away.sotPer),
             cmpRow("Possession", f.home.possPer, f.away.possPer, "%", true),
           ];
           const extra = [
@@ -891,7 +931,7 @@
         }</b><span>last ${(e.recent || []).length} games, most recent first</span></div></div>`
       : "";
     openSheet(`
-      <div class="sheet-head"><h3>${esc(lbl(e))}</h3>
+      <div class="sheet-head"><h3>${esc(lbl(e, m, side))}</h3>
         <button class="icon-btn" data-sheet-close>✕</button></div>
       <div class="ot-note">${esc(team)} · ${esc(e.marketLabel || e.market || "")} · ${esc(m.league)}</div>
       <div class="md-rec ${cls}">${esc(text)}</div>
@@ -982,7 +1022,7 @@
     el.innerHTML = rows.join("");
   }
 
-  function showView(name) {
+  function showView(name, restore) {
     ["home", "outlook", "track"].forEach((v) => $(`view-${v}`).classList.toggle("on", v === name));
     const st = name === "streaks";
     $("view-streaks").classList.toggle("hidden", !st);
@@ -991,7 +1031,13 @@
     if (st && window.HS_DASH) window.HS_DASH.ensureStreaks().catch(() => {});
     if (name === "track") renderTrack();
     if (name === "home") renderHome();
-    window.scrollTo(0, 0);
+    if (!restore) { window.scrollTo(0, 0); return; }
+    const selector = name === "track" ? "[data-open-track]" : "[data-open]";
+    const anchor = [...$(`view-${name}`).querySelectorAll(selector)]
+      .find((el) => (el.dataset.openTrack || el.dataset.open) === restore.key);
+    const y = anchor && Number.isFinite(restore.top)
+      ? window.scrollY + anchor.getBoundingClientRect().top - restore.top : restore.y;
+    window.scrollTo({ top: y, behavior: "instant" });
   }
 
   /* ------------------------------------------------------------- track --- */
@@ -1015,9 +1061,9 @@
       const optOdds = pr.optOdds || rawOptOdds(opt);
       const safeLine = pr.safe
         ? `<div class="tc-line"><span class="role-tag safe">SAFE</span>
-            ${esc(lbl(pr.safe))} <b>${appx(pr.safe.safeOdds)}</b>${t.pick.type === pr.safe.type ? " ★" : ""}</div>`
+            ${esc(lbl(pr.safe, match || t))} <b>${appx(pr.safe.safeOdds)}</b>${t.pick.type === pr.safe.type ? " ★" : ""}</div>`
         : `<div class="tc-line"><span class="role-tag safe">SAFE</span>
-            this pick at <b>${appx(t.pick.safeOdds)}</b> ★</div>`;
+            ${esc(lbl(t.pick, match || t))} <b>${appx(t.pick.safeOdds)}</b> ★</div>`;
       return `
       <div class="track-card" data-open-track="${esc(t.matchKey)}">
         <div>
@@ -1025,7 +1071,7 @@
           <div class="tc-meta">${SPORT_ICON[t.sport] || ""} ${esc(t.league)} · ${esc(t.kickoffLabel || t.date)}</div>
           <div class="tc-pair">
             <div class="tc-line"><span class="role-tag opt">OPTIMISTIC</span>
-              ${esc(lbl(opt))} <b>${appx(optOdds)}</b>${t.pick.type === opt.type ? " ★" : ""}</div>
+              ${esc(lbl(opt, match || t))} <b>${appx(optOdds)}</b>${t.pick.type === opt.type ? " ★" : ""}</div>
             ${safeLine}
           </div>
         </div>
@@ -1103,20 +1149,20 @@
       if (market === "first_half_goals") {
         for (const t of [m.timing?.home, m.timing?.away]) {
           if (t?.games >= 5 && t.htOver05Pct > 0) candidates.push({
-            market, label: "Over 0.5 first-half goals", confidence: t.htOver05Pct,
+            market, label: "Match first-half goals — over 0.5", confidence: t.htOver05Pct,
             hits: Math.round(t.htOver05Pct * t.games / 100), games: t.games,
           });
         }
       } else if (market !== "first_half_corners") {
+        const add = (e, side) => {
+          if (pickMarket(e) !== market) return;
+          if (market === "goals" && !/goals?|score|btts|clean sheet/i.test(e.label)) return;
+          candidates.push({ ...e, label: lbl(e, m, side) });
+        };
         for (const side of ["home", "away"]) {
-          for (const e of m.metrics?.[side] || []) {
-            const candidateMarket = e.type?.startsWith("saves_") ? "saves" : e.market;
-            if (candidateMarket !== market) continue;
-            if (market === "goals" && !/goals?|score|btts|clean sheet/i.test(e.label)) continue;
-            const teamLine = /^(team|home|away|saves)_/.test(e.type);
-            candidates.push({ ...e, label: teamLine ? `${side === "home" ? "Home" : "Away"} — ${lbl(e, side)}` : lbl(e) });
-          }
+          for (const e of m.metrics?.[side] || []) add(e, side);
         }
+        for (const e of m.top3 || []) add(e);
       }
       const best = candidates.sort((a,b) => b.confidence - a.confidence)[0];
       if (!best) continue;
@@ -1707,7 +1753,7 @@
   function buildPrompt(m) {
     const picks = (m.top3 && m.top3.length ? m.top3 : (m.pool || []).slice(0, 3));
     const lines = picks.map((p, i) =>
-      `${i + 1}. ${lbl(p)}${p.side && p.side !== "match" ? ` (${p.side})` : ""} — ${p.confidence}%`
+      `${i + 1}. ${lbl(p, m)} — ${p.confidence}%`
       + `${p.hits != null ? ` (${p.hits}/${p.games} last games)` : ""}, optimistic ${p.optimisticOdds}, safe ${p.safeOdds}`);
     const bits = [
       `Match: ${m.home.name} vs ${m.away.name} — ${m.league}, ${m.kickoffLabel} WAT.`,
@@ -1763,7 +1809,7 @@
       }
       ctxBlock = `\nLive context beyond the stats:\n${cb.join(" ")}\n`;
     }
-    return `You are a careful sports betting analyst. Use the supplied context; if an item is unpublished, do not invent it or repeat missing fields as reasons. Use matchup and form evidence instead. `
+    return `You are a careful sports betting analyst. Copy exact pick labels, including named teams or Match scope, and keep total shots distinct from shots on target. Use the supplied context; if an item is unpublished, do not invent it or repeat missing fields as reasons. Use matchup and form evidence instead. `
       + `${bits.join(" ")}\n`
       + `Model top picks from historical hit rates:\n${lines.join("\n")}\n`
       + ctxBlock
@@ -1832,13 +1878,13 @@
     const formBit = (m.home.form || m.away.form)
       ? ` Form: ${m.home.name} ${m.home.form || "—"}, ${m.away.name} ${m.away.form || "—"}.` : "";
     return {
-      pick: lbl(p), score: null,
+      pick: lbl(p, m), score: null,
       verdicts: (m.top3 || []).slice(0, 3).map((pp) => ({
-        pick: lbl(pp),
+        pick: lbl(pp, m),
         verdict: pp.confidence >= 75 ? "BACK" : pp.confidence >= 60 ? "DOWNGRADE" : "AVOID",
         reason: `${pp.hits ?? "–"}/${pp.games ?? "–"} last games · model ${pp.confidence}% (local)`,
       })),
-      summary: `Local analysis (AI providers unavailable): ${lbl(p)} leads at ${p.confidence}%`
+      summary: `Local analysis (AI providers unavailable): ${lbl(p, m)} leads at ${p.confidence}%`
         + `${p.hits != null ? ` — hit ${p.hits} of ${p.games} games` : ""}.`
         + ` Optimistic ${p.optimisticOdds} · safe ${p.safeOdds} — only take it at or above the safe price.${formBit}${ctxBit}`,
     };
@@ -1853,7 +1899,7 @@
     return aiCache._m;
   }
 
-  function aiCacheKey(m) { return `context-v2|${m.key}|${watDate()}`; }
+  function aiCacheKey(m) { return `scope-v3|${m.key}|${watDate()}`; }
 
   function aiCacheSave(key, val) {
     const c = aiCache();
@@ -2024,7 +2070,11 @@
       const b = e.target.closest("button[data-view]");
       if (b) showView(b.dataset.view);
     });
-    $("outlookBack").addEventListener("click", () => showView("home"));
+    $("outlookBack").addEventListener("click", () => {
+      const restore = outlookReturn;
+      outlookReturn = null;
+      showView(restore?.from || "home", restore);
+    });
     $("outlookTabs").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-ot]");
       if (!b) return;
@@ -2086,11 +2136,11 @@
       }
       const openT = e.target.closest("[data-open-track]");
       if (openT) {
-        if (allCards.some((c) => c.key === openT.dataset.openTrack)) openOutlook(openT.dataset.openTrack);
+        if (allCards.some((c) => c.key === openT.dataset.openTrack)) openOutlook(openT.dataset.openTrack, openT);
         return;
       }
       const card = e.target.closest("[data-open]");
-      if (card) openOutlook(card.dataset.open);
+      if (card) openOutlook(card.dataset.open, card);
     });
   }
 
@@ -2172,5 +2222,9 @@
     setInterval(tickCountdowns, 30000);
   }
 
+  window.HS_pickLineLabel = (row) => {
+    const p = { type: row.type, label: row.typeLabel, market: row.market, team: row.team };
+    return pickMarket(p) && /\b(over|under)\s+\d/i.test(p.label || "") ? lbl(p) : row.typeLabel;
+  };
   boot();
 })();
