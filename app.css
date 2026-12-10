@@ -713,3 +713,12 @@
 .sug-pick b { font-family: var(--mono); color: #4dffb8; font-size: 15px; }
 .sug-pct { color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .sug-reason { margin-top: 5px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+.home-filters { flex-wrap: wrap; }
+.home-filters .search { flex: 1 1 12rem; }
+#homeSort { flex-wrap: wrap; }
+.home-advanced { margin: 0 0 10px; }
+.home-advanced summary { display: inline-block; cursor: pointer; }
+.home-filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.home-filter-grid label { display: grid; gap: 4px; min-width: 0; }
+.home-filter-grid :is(select, input) { width: 100%; min-width: 0; }

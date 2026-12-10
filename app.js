@@ -211,6 +211,7 @@
       for (const g of groups.values()) {
         const seen = new Map();
         for (const { e, live } of g.pool) {
+          if (/^(?:(?:home|away)_)?losses$/.test(e.type)) continue;
           const id = `${e.team}|${e.type}`;
           if (seen.has(id)) continue;              // stats entry already won
           const [safe, opt] = oddsFromConf(e.confidence || 0);
@@ -226,6 +227,7 @@
             record: e.record || (e.hits != null ? `${e.hits}/${e.games}` : ""),
           });
         }
+        g.runs = g.pool.filter(({ live }) => live).map(({ e }) => e);
         g.pool = [...seen.values()].sort((a, b) => b.confidence - a.confidence);
         g.top3 = g.pool.slice(0, 3);
         out.push(g);
@@ -235,10 +237,54 @@
   }
 
   // ---- home filters: the streaks dashboard's toolset for the AI feed ----
-  const hf = { q: "", sort: "kickoff", when: "all", picks: false };
-  const HOME_WHEN = [["all", "Any kickoff"], ["3", "Next 3h"], ["6", "Next 6h"],
-    ["12", "Next 12h"], ["24", "Next 24h"], ["72", "3 days"], ["168", "7 days"]];
-  const HOME_SORT = [["kickoff", "Kickoff"], ["likely", "Most likely"], ["league", "League"]];
+  const hf = { q: "", sort: "kickoff", when: "all", picks: false, market: "", polarity: "", type: "", league: "", min: "", view: "cards" };
+  const footballRuns = new Map();
+  let homeRunsLoading = false;
+  let homeRunsLoaded = false;
+  const runKey = (ts, home, away) => JSON.stringify([ts, home, away]);
+  async function loadHomeRuns() {
+    if (homeRunsLoading || homeRunsLoaded) return;
+    homeRunsLoading = true;
+    const status = $("homeRunStatus");
+    status.textContent = "Loading football streak filters…";
+    try {
+      const data = await loadData();
+      for (const r of data.streaks || []) {
+        if (!r.next) continue;
+        const key = runKey(r.next.ts, r.next.homeTeam, r.next.awayTeam);
+        if (!footballRuns.has(key)) footballRuns.set(key, []);
+        footballRuns.get(key).push(r);
+      }
+      homeRunsLoaded = true;
+      status.textContent = "";
+      rebuild();
+    } catch { status.textContent = "Football streaks couldn’t load. Close and reopen Filters to retry."; }
+    finally { homeRunsLoading = false; }
+  }
+  const HOME_FIELDS = ["market", "polarity", "type", "league", "min", "view"];
+  const homeScope = () => allCards.filter((c) => homeSport === "all" || c.sport === homeSport);
+  function refreshHomeOptions() {
+    const cards = homeScope();
+    const runs = cards.flatMap((c) => c.runs || []);
+    const fields = {
+      league: cards.map((c) => [c.league, c.league]),
+      market: runs.map((r) => [r.market, r.market]),
+      type: runs.map((r) => [r.type, r.typeLabel]),
+    };
+    for (const [key, entries] of Object.entries(fields)) {
+      const choices = new Map(entries.filter(([id]) => id));
+      const input = $(`home-${key}`);
+      if (!choices.has(hf[key])) hf[key] = "";
+      input.innerHTML = `<option value="">All</option>` + [...choices].sort((a,b) => a[1].localeCompare(b[1])).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+      input.value = hf[key];
+    }
+  }
+  const matchingRuns = (c) => (c.runs || []).filter((r) =>
+    (!hf.market || r.market === hf.market) && (!hf.polarity || r.polarity === hf.polarity) &&
+    (!hf.type || r.type === hf.type) && (!hf.min || r.length >= +hf.min));
+  const HOME_WHEN = [["all", "Any kickoff"], ["1", "Next 1h"], ["3", "Next 3h"], ["6", "Next 6h"],
+    ["12", "Next 12h"], ["24", "Next 24h"], ["72", "3 days"], ["168", "7 days"], ["720", "30 days"]];
+  const HOME_SORT = [["kickoff", "Kickoff"], ["likely", "Most likely"], ["league", "League"], ["length", "Longest streak"], ["runs", "Most streaks"], ["team", "Team"]];
 
   function renderHomeFilters() {
     const sort = $("homeSort");
@@ -255,6 +301,20 @@
   }
 
   function bindHomeFilters() {
+    $("homeAdvanced").addEventListener("toggle", (e) => {
+      if (e.target.open) loadHomeRuns();
+    });
+    for (const key of HOME_FIELDS) $(`home-${key}`).addEventListener("change", (e) => {
+      hf[key] = e.target.value;
+      renderHome();
+    });
+    $("homeReset").addEventListener("click", () => {
+      for (const key of HOME_FIELDS) $(`home-${key}`).value = hf[key] = key === "view" ? "cards" : "";
+      $("homeSearch").value = hf.q = "";
+      Object.assign(hf, { sort: "kickoff", when: "all", picks: false });
+      renderHomeFilters();
+      renderHome();
+    });
     const q = $("homeSearch");
     if (q) {
       q.addEventListener("input", () => { hf.q = q.value.trim().toLowerCase(); renderHome(); });
@@ -265,6 +325,7 @@
         const b = e.target.closest("button[data-hsort]");
         if (!b) return;
         hf.sort = b.dataset.hsort;
+        if (hf.sort === "length" || hf.sort === "runs") loadHomeRuns();
         renderHomeFilters();
         renderHome();
       });
@@ -284,7 +345,9 @@
   }
 
   function rebuild() {
-    allCards = [...normalizeFootball(footballFeed), ...otherCards];
+    allCards = [...normalizeFootball(footballFeed).map((c) => ({ ...c,
+      runs: footballRuns.get(runKey(c.ts, c.home.name, c.away.name)) || [],
+    })), ...otherCards];
     renderHome();
   }
 
@@ -340,9 +403,9 @@
     if (!picks.length) return { opt: null, safe: null, optOdds: null };
     const byConf = (a, b) => (b.confidence || 0) - (a.confidence || 0);
     const qualified = picks.filter((p) => rawOptOdds(p) >= 1.8).sort(byConf);
-    const opt = qualified[0] || picks.slice().sort(byConf)[0];
-    const safe = picks.filter((p) => p.type !== opt.type).sort(byConf)[0] || null;
-    return { opt, safe, optOdds: rawOptOdds(opt) };
+    const opt = qualified[0] || null;
+    const safe = picks.filter((p) => p.type !== opt?.type).sort(byConf)[0] || null;
+    return { opt, safe, optOdds: opt ? rawOptOdds(opt) : null };
   }
 
   function pickRow(m, p, first, role) {
@@ -355,6 +418,20 @@
         <span class="bar"><i style="width:${Math.min(100, p.confidence)}%"></i></span></span>
       <span class="odds"><b>${p.optimisticOdds}</b> / ${p.safeOdds}${starBtn(m, p, "star-btn")}</span>
     </div>`;
+  }
+
+  function lossNotes(m) {
+    const notes = new Map();
+    for (const r of matchingRuns(m)) {
+      if (!/^(?:(?:home|away)_)?losses$/.test(r.type)) continue;
+      const home = r.team === m.home.name;
+      if (r.type === "home_losses" && !home || r.type === "away_losses" && home) continue;
+      if ((notes.get(r.team)?.length || 0) < r.length) notes.set(r.team, r);
+    }
+    return [...notes.values()].map((r) => {
+      const opponent = r.team === m.home.name ? m.away.name : m.home.name;
+      return `${opponent} to win (${r.team} has lost ${r.length} in a row${r.type === "home_losses" ? " at home" : r.type === "away_losses" ? " away" : ""})`;
+    });
   }
 
   function matchCard(m) {
@@ -379,9 +456,10 @@
           <i style="width:${Math.min(100, p.confidence || 0)}%"></i></span></div>
       </div>`;
     };
+    const notes = lossNotes(m);
     const picks = (pr.opt || pr.safe)
       ? `${lane(pr.opt, "opt")}${lane(pr.safe, "safe")}`
-      : `<div class="no-picks">No stored history for both teams yet — picks appear once the model has games on file.</div>`;
+      : notes.length ? "" : `<div class="no-picks">No priced picks for this fixture.</div>`;
     return `<article class="mcard" data-open="${esc(m.key)}">
       <div class="mcard-top">${lgTag}<span>${esc(m.kickoffLabel)}</span>
         <span class="cd" data-ts="${m.ts}">${cdText(m.ts)}</span></div>
@@ -394,14 +472,18 @@
         <div class="picks-head"><span>AI top picks</span>
           <span class="legend">approx odds (&gt;) · optimistic first</span></div>
         ${picks}
+        ${notes.map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
       </div>
       <button class="open-outlook">View match outlook →</button>
     </article>`;
   }
 
   function renderHome() {
-    let cards = allCards
-      .filter((c) => homeSport === "all" || c.sport === homeSport);
+    refreshHomeOptions();
+    let cards = homeScope();
+    const runFilter = hf.market || hf.polarity || hf.type || hf.min;
+    if (hf.league) cards = cards.filter((c) => c.league === hf.league);
+    if (runFilter) cards = cards.filter((c) => matchingRuns(c).length);
     // kickoff window (streaks-dashboard style)
     if (hf.when !== "all") {
       const end = Date.now() / 1000 + (+hf.when) * 3600;
@@ -415,6 +497,11 @@
     if (hf.sort === "likely") {
       const top = (c) => Math.max(0, ...(c.top3 || []).map((p) => p.confidence || 0));
       cards.sort((a, b) => top(b) - top(a) || a.ts - b.ts);
+    } else if (hf.sort === "length" || hf.sort === "runs") {
+      const score = (c) => hf.sort === "length" ? Math.max(0, ...matchingRuns(c).map((r) => r.length)) : matchingRuns(c).length;
+      cards.sort((a,b) => score(b) - score(a) || a.ts - b.ts);
+    } else if (hf.sort === "team") {
+      cards.sort((a,b) => a.home.name.localeCompare(b.home.name) || a.ts - b.ts);
     } else if (hf.sort === "league") {
       cards.sort((a, b) => String(a.league).localeCompare(String(b.league)) || a.ts - b.ts);
     } else {
@@ -427,7 +514,7 @@
             The app already retried twice. Check your network and press Retry.</div>
           <div style="text-align:center;margin-top:10px">
             <button class="btn-solid" id="feedRetry">Retry</button></div>`;
-      } else if (hf.q || hf.when !== "all" || hf.picks) {
+      } else if (hf.q || hf.when !== "all" || hf.picks || runFilter || hf.league) {
         feed.innerHTML = `<div class="feed-empty"><b>No matches match those filters.</b><br>
           Clear the search or widen the kickoff window.</div>`;
       } else {
@@ -437,6 +524,12 @@
       }
       const fr = $("feedRetry");
       if (fr) fr.onclick = retryFeed;
+    } else if (hf.view === "table") {
+      feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>Picks</th></tr></thead><tbody>${cards.map((c) => {
+        const { opt, safe, optOdds } = pairFor(c);
+        const lines = [opt && `Optimistic: ${lbl(opt)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
+        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}</td><td>${lines.map(esc).join("<br>") || "—"}</td></tr>`;
+      }).join("")}</tbody></table></div>`;
     } else {
       const byDay = new Map();
       for (const c of cards) {
@@ -521,6 +614,7 @@
     const m = current;
     const box = $("ot-ai");
     if (!m) { box.innerHTML = ""; return; }
+    const streakContext = lossNotes(m).map((note) => `<div class="ot-note"><b>Streak signal:</b> ${esc(note)} · No estimated odds</div>`).join("");
     const heroes = m.top3.length
       ? (() => { const pr2 = pairFor(m);
           return `<div class="top3-hero">${m.top3.map((p, i) => heroPick(m, p, i,
@@ -536,7 +630,7 @@
     box.innerHTML = `
       <div class="ot-section">
         <h4>Top 3 model picks</h4>
-        ${heroes}
+        ${heroes}${streakContext}
       </div>
       ${ctxSection}
       <div class="ai-box">
@@ -895,6 +989,10 @@
     }
     box.innerHTML = entries.map(([k, t]) => {
       const match = allCards.find((c) => c.key === t.matchKey);
+      if (/^(?:(?:home|away)_)?losses$/.test(t.pick.type)) {
+        const notes = match ? lossNotes(match) : [];
+        return `<div class="track-card" data-open-track="${esc(t.matchKey)}"><div><b>${esc(t.matchLabel)}</b><div>${notes.map(esc).join("<br>") || "Tracked streak signal"}</div><small>No estimated odds</small></div><button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button></div>`;
+      }
       const pr = match ? pairFor(match) : { opt: null, safe: null, optOdds: null };
       const opt = pr.opt || t.pick;
       const optOdds = pr.optOdds || rawOptOdds(opt);
@@ -1021,7 +1119,8 @@
     const box = $("ot-aisug");
     if (!box || !m) return;
     if (m.sport !== "football") {
-      box.innerHTML = `<div class="ot-note">AI suggestions are football-only for now — other sports keep their stats tabs.</div>`;
+      box.innerHTML = lossNotes(m).map((note) => `<div class="ot-note"><b>Streak signal:</b> ${esc(note)} · No estimated odds</div>`).join("")
+        || `<div class="ot-note">Contextual AI suggestions are currently available for football only.</div>`;
       return;
     }
     const paint = (items, loading) => {
