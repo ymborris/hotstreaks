@@ -165,6 +165,17 @@ def form_compare(rows_h: list[dict], rows_a: list[dict]) -> dict:
             "xgPer": avg([r["t"].get("xg") for r in r10]),
             "shotsPer": avg([r["t"].get("shots") for r in r10]),
             "possPer": avg([r["t"].get("poss") for r in r10]),
+            # last-10 per-game averages for the full stat sheet (corners,
+            # fouls, bookings, tackles, throw-ins, keeper saves)
+            "cornersPer": avg([r["t"].get("corners") for r in r10]),
+            "foulsPer": avg([r["t"].get("fouls") for r in r10]),
+            "cardsPer": avg([
+                ((r["t"].get("yellows") or 0) + (r["t"].get("reds") or 0))
+                if (r["t"].get("yellows") is not None or r["t"].get("reds") is not None)
+                else None for r in r10]),
+            "tacklesPer": avg([r["t"].get("tackles") for r in r10]),
+            "throwsPer": avg([r["t"].get("throws") for r in r10]),
+            "savesPer": avg([r["t"].get("saves") for r in r10]),
             "form": "".join(r["res"] for r in r10[-5:]),
         }
     return {"home": agg(rows_h), "away": agg(rows_a)}

@@ -1151,6 +1151,11 @@ function applyStars(data) {
   const streakKeys = new Set((data.streaks || []).map(key));
   for (const r of (data.streaks || [])) r.alsoStats = statKeys.has(key(r));
   for (const e of (data.stats || [])) e.alsoStreak = streakKeys.has(key(e));
+  // plain-language selections: tonight's payload still says "Covers +1.5" —
+  // never show the word "covers" (Handicap +1.5 reads the same, clearly)
+  for (const s of [...(data.streaks || []), ...(data.stats || [])]) {
+    if (typeof s.typeLabel === "string") s.typeLabel = s.typeLabel.replace(/^Covers /, "Handicap ");
+  }
   return data;
 }
 
