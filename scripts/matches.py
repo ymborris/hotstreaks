@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""
+Hot Streaks AI — match feed builder
+====================================
+
+Builds data/matches.json: the upcoming-match feed for the SoccerGPT-style app.
+
+Sources (all keyless):
+  Fixtures   ESPN soccer scoreboard (site.web.api.espn.com — works from
+             datacentre IPs where FotMob blocks GitHub Actions runners)
+  History    data/history/*.jsonl (FotMob archive built by hotstreaks.py)
+  Run types  scripts/hotstreaks.py TYPES (80 markets) — reused, not duplicated
+
+For every upcoming match it emits:
+  - top3: the 3 highest-confidence picks (confidence order, safe + optimistic
+    odds; optimistic is always >= 1.80)
+  - form: last-10 comparison (goals, conceded, xG, shots, possession)
+  - timing: 1H vs 2H goal split + HT over rates (from stored HT scores)
+  - metrics: per-market explorer (corners, fouls, tackles, throws, shots,
+    cards, goals) — every metric is clickable even when not in top3
+  - starred: which picks are also live Hotstreaks streaks / 8-of-10
+
+Standard library only.
+
+  python3 scripts/matches.py --days 7
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import unicodedata
+from datetime import datetime, timedelta, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data")
+HIST = os.path.join(DATA, "history")
+OUT = os.path.join(DATA, "matches.json")
+WAT = timezone(timedelta(hours=1))
+
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import espn as ESPN  # noqa: E402  (shared scoreboard client: throttle, retries)
+import hotstreaks as HS  # noqa: E402  (reuse TYPES, build_rows, estimate, baselines)
+
+# markets shown in the metric explorer, in display order
+EXPLORER_MARKETS = [
+    ("goals", "Goals / 1X2"),
+    ("corners", "Corners"),
+    ("cards", "Bookings"),
+    ("fouls", "Fouls"),
+    ("shots", "Shots / xG"),
+    ("throws", "Throw-ins"),
+    ("tackles", "Tackles"),
+    ("handicap", "Handicap"),
+    ("other", "Other"),
+]
+
+MARGIN = 0.055          # same 5.5% margin as the Hotstreaks price book
+PROB_CAP = 0.90
+OPTIMISTIC_FLOOR = 1.80  # user requirement: optimistic odds at least 1.80
+
+
+def log(msg: str) -> None:
+    print(f"[{datetime.now(WAT).strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def norm(name: str) -> str:
+    """Normalise a team name for ESPN<->FotMob matching."""
+    s = unicodedata.normalize("NFKD", (name or "").lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"\b(fc|cf|sc|ac|club|united|city|real|deportivo|atletico|sporting|benfica|porto)\b", "", s)
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    return s
+
+
+def espn_fixtures(days: int) -> list[dict]:
+    """Upcoming ESPN soccer fixtures for the next `days` days.
+
+    Goes through the shared scripts/espn.py client: all tracked leagues
+    (67 candidate keys), global throttle, retry, postponed-match filtering.
+    """
+    today = datetime.now(WAT).date()
+    out: list[dict] = []
+    seen: set[str] = set()
+    for i in range(days + 1):
+        day = (today + timedelta(days=i)).strftime("%Y-%m-%d")
+        for e in ESPN.fetch_day(day):
+            f = ESPN.parse_event(e)
+            if not f or f["fin"] or not f.get("id"):
+                continue
+            fid = f"espn-{f['id']}"
+            if fid in seen:                     # late kickoffs can repeat across days
+                continue
+            seen.add(fid)
+            try:
+                when = datetime.fromisoformat(f["utc"].replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            local = when.astimezone(WAT)
+            out.append({
+                "id": fid,
+                "league": f["lg"],
+                "utc": f["utc"],
+                "ts": int(when.timestamp()),
+                "date": f["date"],
+                "kickoffLabel": f"{local.strftime('%a %d %b')} · {local.strftime('%H:%M')}",
+                "today": f["date"] == today.strftime("%Y-%m-%d"),
+                "home": {"name": f["h"]["name"], "short": f["h"]["short"]},
+                "away": {"name": f["a"]["name"], "short": f["a"]["short"]},
+                "venue": f.get("venue") or "",
+            })
+    out.sort(key=lambda m: m["ts"])
+    return out
+
+
+def team_index(teams: dict) -> dict[str, int]:
+    """normalised name -> team_id (first wins)."""
+    idx: dict[str, int] = {}
+    for tid, slot in teams.items():
+        for cand in (slot.get("name") or "", slot.get("short") or ""):
+            k = norm(cand)
+            if k and k not in idx:
+                idx[k] = tid
+    return idx
+
+
+def find_team(name: str, idx: dict[str, int]) -> int | None:
+    k = norm(name)
+    if k in idx:
+        return idx[k]
+    # token-overlap fallback (e.g. "Manchester City" vs "Man City")
+    toks = set(k.split())
+    best, best_score = None, 0
+    for cand, tid in idx.items():
+        ct = set(cand.split())
+        if not toks or not ct:
+            continue
+        score = len(toks & ct) / max(len(toks | ct), 1)
+        if score > best_score and score >= 0.5:
+            best, best_score = tid, score
+    return best
+
+
+def last10(rows: list[dict]) -> list[dict]:
+    return rows[-10:]
+
+
+def avg(vals: list) -> float | None:
+    vals = [v for v in vals if v is not None]
+    return round(sum(vals) / len(vals), 2) if vals else None
+
+
+def form_compare(rows_h: list[dict], rows_a: list[dict]) -> dict:
+    def agg(rows: list[dict]) -> dict:
+        r10 = last10(rows)
+        return {
+            "games": len(r10),
+            "gf": sum(r["gf"] for r in r10),
+            "ga": sum(r["ga"] for r in r10),
+            "gfPer": avg([r["gf"] for r in r10]),
+            "gaPer": avg([r["ga"] for r in r10]),
+            "xgPer": avg([r["t"].get("xg") for r in r10]),
+            "shotsPer": avg([r["t"].get("shots") for r in r10]),
+            "possPer": avg([r["t"].get("poss") for r in r10]),
+            "form": "".join(r["res"] for r in r10[-5:]),
+        }
+    return {"home": agg(rows_h), "away": agg(rows_a)}
+
+
+def goal_timing(rows: list[dict]) -> dict:
+    """1H vs 2H goal split from stored HT scores (honest: halves, not 15-min)."""
+    h1 = h2 = 0
+    n = 0
+    ht_over05 = ht_over15 = 0
+    for r in rows:
+        if r["ht_total"] is None:
+            continue
+        n += 1
+        h1 += r["ht_total"]
+        h2 += max(r["total"] - r["ht_total"], 0)
+        ht_over05 += 1 if r["ht_total"] > 0.5 else 0
+        ht_over15 += 1 if r["ht_total"] > 1.5 else 0
+    return {
+        "games": n,
+        "firstHalf": h1,
+        "secondHalf": h2,
+        "htOver05Pct": round(ht_over05 / n * 100, 1) if n else None,
+        "htOver15Pct": round(ht_over15 / n * 100, 1) if n else None,
+    }
+
+
+def price(hits: int, n: int, base: float) -> tuple[float, float]:
+    """Shrunk probability + safe/optimistic odds. Returns (p, safe, optimistic)."""
+    p = (hits + HS.SHRINK_K * base) / (n + HS.SHRINK_K)
+    p = min(max(p, HS.P_MIN), PROB_CAP)
+    safe = max(HS.ODDS_FLOOR, round((1 / p) * (1 - MARGIN), 2))
+    optimistic = round(max(OPTIMISTIC_FLOOR, (1 / p) * 1.15), 2)
+    return p, safe, optimistic
+
+
+def baseline_for(baselines: dict, league: str | None, t: dict) -> float:
+    """Competition baseline for a type, falling back to a neutral 0.5."""
+    if league:
+        b = baselines.get((league, t["id"]))
+        if b:
+            return b
+    # any competition's baseline for this type
+    for (lg, tid), b in baselines.items():
+        if tid == t["id"]:
+            return b
+    return 0.5
+
+
+def scope_ok(t: dict, is_home: bool) -> bool:
+    """A scope type only applies to the side that actually has that venue."""
+    sc = t.get("scope", "any")
+    return sc == "any" or (sc == "home" and is_home) or (sc == "away" and not is_home)
+
+
+def metric_explorer(rows: list[dict], baselines: dict, league: str | None,
+                    is_home: bool) -> list[dict]:
+    """Per-market best line over the last 10 + recommendation.
+
+    Every market is scored even when it is not in the top 3, so the explorer
+    can answer for corners / fouls / tackles / ... on demand.
+    """
+    out: list[dict] = []
+    for market, label in EXPLORER_MARKETS:
+        types = [t for t in HS.TYPES if t["market"] == market and scope_ok(t, is_home)]
+        best = None
+        for t in types:
+            hits, n = HS.hit_stats(rows, t, t.get("scope", "any"))
+            if n < 5:
+                continue
+            base = baseline_for(baselines, league, t)
+            p, safe, optimistic = price(hits, n, base)
+            cand = {
+                "type": t["id"], "label": t["label"], "market": market,
+                "hits": hits, "games": n, "pct": round(hits / n * 100, 1),
+                "confidence": round(p * 100, 1),
+                "safeOdds": safe, "optimisticOdds": optimistic,
+            }
+            if best is None or cand["confidence"] > best["confidence"]:
+                best = cand
+        if best:
+            best["marketLabel"] = label
+            out.append(best)
+    out.sort(key=lambda m: -m["confidence"])
+    return out
+
+
+def top3_picks(rows_h: list[dict], rows_a: list[dict], baselines: dict,
+               streak_keys: set, stats_keys: set, leagues: tuple) -> list[dict]:
+    """Top 3 picks for the fixture, confidence order, diverse markets.
+
+    Match-level types are evaluated once (labelled "match"); team-level types
+    are evaluated for the side that actually plays in that venue this fixture.
+    """
+    cands: list[dict] = []
+
+    def add(t: dict, rows: list[dict], side: str, league: str | None) -> None:
+        hits, n = HS.hit_stats(rows, t, t.get("scope", "any"))
+        if n < 8:
+            return
+        base = baseline_for(baselines, league, t)
+        p, safe, optimistic = price(hits, n, base)
+        cands.append({
+            "type": t["id"], "label": t["label"], "market": t["market"],
+            "side": side, "hits": hits, "games": n,
+            "confidence": round(p * 100, 1),
+            "safeOdds": safe, "optimisticOdds": optimistic,
+            "starred": (t["id"] in streak_keys) or (t["id"] in stats_keys),
+        })
+
+    done: set = set()
+    for t in HS.TYPES:
+        src, scope = t.get("src"), t.get("scope", "any")
+        if src == "m" or (t["kind"] == "score" and scope == "any"):
+            if t["id"] in done:
+                continue
+            done.add(t["id"])
+            if rows_h:
+                add(t, rows_h, "match", leagues[0])
+        elif src == "t":
+            if rows_h and scope_ok(t, True):
+                add(t, rows_h, "home", leagues[0])
+            if rows_a and scope_ok(t, False):
+                add(t, rows_a, "away", leagues[1])
+        else:  # score types scoped to a venue
+            if scope == "home" and rows_h:
+                add(t, rows_h, "home", leagues[0])
+            elif scope == "away" and rows_a:
+                add(t, rows_a, "away", leagues[1])
+
+    cands.sort(key=lambda c: -c["confidence"])
+    picks: list[dict] = []
+    seen_markets: set = set()
+    for c in cands:
+        if c["market"] in seen_markets and len(picks) < 3:
+            continue  # keep the 3 picks spread across markets where possible
+        picks.append(c)
+        seen_markets.add(c["market"])
+        if len(picks) == 3:
+            break
+    return picks
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Hot Streaks AI match feed")
+    ap.add_argument("--days", type=int, default=7, help="fixture horizon in days")
+    args = ap.parse_args()
+
+    have = HS.load_history()
+    log(f"history on file: {len(have)} matches")
+    teams = HS.build_rows(have)
+    idx = team_index(teams)
+    baselines = HS.build_baselines(have)
+    log(f"teams indexed: {len(teams)}")
+
+    # streak / consistency keys for starring (from the last streaks.json build)
+    streak_keys: set = set()
+    stats_keys: set = set()
+    try:
+        d = json.load(open(OUT.replace("matches.json", "streaks.json")))
+        streak_keys = {s["type"] for s in d.get("streaks") or []}
+        stats_keys = {s["type"] for s in d.get("stats") or []}
+    except Exception:
+        pass
+
+    fixtures = espn_fixtures(args.days)
+    log(f"ESPN fixtures: {len(fixtures)} matches in the next {args.days} days")
+    if not fixtures:
+        log("WARNING: no fixtures — ESPN unreachable or no tracked leagues playing")
+
+    matches: list[dict] = []
+    for fx in fixtures:
+        hid = find_team(fx["home"]["name"], idx)
+        aid = find_team(fx["away"]["name"], idx)
+        rows_h = teams[hid]["rows"] if hid else []
+        rows_a = teams[aid]["rows"] if aid else []
+        lg_h = teams[hid].get("league") if hid else fx["league"]
+        lg_a = teams[aid].get("league") if aid else fx["league"]
+        picks = (top3_picks(rows_h, rows_a, baselines, streak_keys, stats_keys,
+                            (lg_h, lg_a))
+                 if (rows_h or rows_a) else [])
+        matches.append({
+            **fx,
+            "homeId": hid, "awayId": aid,
+            "hasHistory": bool(rows_h and rows_a),
+            "top3": picks,
+            "form": form_compare(rows_h, rows_a),
+            "timing": {"home": goal_timing(rows_h), "away": goal_timing(rows_a)},
+            "metrics": {
+                "home": metric_explorer(rows_h, baselines, lg_h, True),
+                "away": metric_explorer(rows_a, baselines, lg_a, False),
+            },
+        })
+
+    payload = {
+        "generatedAt": datetime.now(WAT).isoformat(timespec="seconds"),
+        "source": "ESPN fixtures + Hotstreaks history (FotMob archive)",
+        "horizonDays": args.days,
+        "matchCount": len(matches),
+        "withHistory": sum(1 for m in matches if m["hasHistory"]),
+        "matches": matches,
+        "note": ("Picks are model estimates from each team's last-10 hit rates "
+                 "(shrunk to the competition mean, capped at 90%). Safe odds = "
+                 "break-even minus 5.5% margin; optimistic odds are floored at "
+                 "1.80. Only take a leg if the book's price is at or above the "
+                 "safe odds."),
+    }
+    with open(OUT, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
+    log(f"wrote {OUT}: {len(matches)} matches, {payload['withHistory']} with history")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
