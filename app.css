@@ -788,3 +788,25 @@
   .botnav { position: fixed; top: 10px; bottom: auto; width: max-content; }
 }
 @media (min-width: 1350px) { #homeFeed { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.home-custom-range { max-width: 780px; margin: 5px auto 10px; padding-inline: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.home-custom-range[hidden] { display: none; }
+.home-custom-range input { width: 76px; }
+.home-card-columns { display: grid; gap: 8px; }
+.home-card-market { margin-block: 6px; }
+.home-top3-list { margin: 0; padding-left: 17px; font-size: 12px; }
+.home-top3-list li + li { margin-top: 4px; }
+.home-top3-list li small { display: block; color: var(--muted); font-size: 10px; }
+.home-rank-button { align-self: start; padding: 3px 8px; }
+@media (min-width: 1000px) {
+  .home-custom-range { max-width: none; }
+  #homeFeed { grid-template-columns: minmax(0, 1fr); }
+  #homeFeed .mcard { padding: 9px 10px; }
+  #homeFeed .mcard-top, #homeFeed .mcard-teams { margin-bottom: 5px; }
+  #homeFeed .picks { padding-top: 5px; margin-bottom: 5px; gap: 4px; }
+  .home-card-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-card-top3 { border-left: 1px solid var(--line); padding-left: 8px; }
+  .home-card-pair .pair-lane { padding: 5px 6px; }
+  #homeFeed .open-outlook { padding: 5px 8px; }
+}
+@media (min-width: 1250px) { #homeFeed { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
