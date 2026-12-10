@@ -61,6 +61,9 @@
   let sportsPayload = null;
   let otherCards = [];
   let allCards = [];
+  const ANALYSIS_MARKETS = { corners: "Corners", fouls: "Fouls", cards: "Cards", goals: "Goals",
+    tackles: "Tackles", throws: "Throw-ins", first_half_goals: "First-half goals",
+    first_half_corners: "First-half corners", saves: "Saves", shots: "Shots" };
   let homeSport = "all";
   let current = null;          // match open in the outlook
   let aiBusy = false;
@@ -269,19 +272,19 @@
     const fields = {
       league: cards.map((c) => [c.league, c.league]),
       market: runs.map((r) => [r.market, r.market]),
-      type: runs.map((r) => [r.type, r.typeLabel]),
+      type: Object.entries(ANALYSIS_MARKETS),
     };
     for (const [key, entries] of Object.entries(fields)) {
       const choices = new Map(entries.filter(([id]) => id));
       const input = $(`home-${key}`);
       if (!choices.has(hf[key])) hf[key] = "";
-      input.innerHTML = `<option value="">All</option>` + [...choices].sort((a,b) => a[1].localeCompare(b[1])).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+      input.innerHTML = `<option value="">${key === "type" ? "All markets" : "All"}</option>` + [...choices].sort((a,b) => a[1].localeCompare(b[1])).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
       input.value = hf[key];
     }
   }
   const matchingRuns = (c) => (c.runs || []).filter((r) =>
     (!hf.market || r.market === hf.market) && (!hf.polarity || r.polarity === hf.polarity) &&
-    (!hf.type || r.type === hf.type) && (!hf.min || r.length >= +hf.min));
+    (!hf.min || r.length >= +hf.min));
   const HOME_WHEN = [["all", "Any kickoff"], ["1", "Next 1h"], ["3", "Next 3h"], ["6", "Next 6h"],
     ["12", "Next 12h"], ["24", "Next 24h"], ["72", "3 days"], ["168", "7 days"], ["720", "30 days"]];
   const HOME_SORT = [["kickoff", "Kickoff"], ["likely", "Most likely"], ["league", "League"], ["length", "Longest streak"], ["runs", "Most streaks"], ["team", "Team"]];
@@ -457,7 +460,7 @@
       </div>`;
     };
     const notes = lossNotes(m);
-    const picks = (pr.opt || pr.safe)
+    const picks = hf.type ? homeMarketPanel(m) : (pr.opt || pr.safe)
       ? `${lane(pr.opt, "opt")}${lane(pr.safe, "safe")}`
       : notes.length ? "" : `<div class="no-picks">No priced picks for this fixture.</div>`;
     return `<article class="mcard" data-open="${esc(m.key)}">
@@ -469,10 +472,10 @@
         <div class="tm away"><b>${esc(m.away.name)}</b><div class="form-dots">${formDots(m.away.form, true)}</div></div>
       </div>
       <div class="picks">
-        <div class="picks-head"><span>AI top picks</span>
-          <span class="legend">approx odds (&gt;) · optimistic first</span></div>
+        <div class="picks-head"><span>${hf.type ? esc(ANALYSIS_MARKETS[hf.type]) : "AI top picks"}</span>
+          ${hf.type ? "" : `<span class="legend">approx odds (&gt;) · optimistic first</span>`}</div>
         ${picks}
-        ${notes.map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
+        ${(hf.type ? [] : notes).map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
       </div>
       <button class="open-outlook">View match outlook →</button>
     </article>`;
@@ -486,7 +489,7 @@
     const now = Date.now() / 1000;
     refreshHomeOptions();
     let cards = homeScope().filter((c) => isUpcoming(c, now));
-    const runFilter = hf.market || hf.polarity || hf.type || hf.min;
+    const runFilter = hf.market || hf.polarity || hf.min;
     if (hf.league) cards = cards.filter((c) => c.league === hf.league);
     if (runFilter) cards = cards.filter((c) => matchingRuns(c).length);
     // kickoff window (streaks-dashboard style)
@@ -529,10 +532,10 @@
       const fr = $("feedRetry");
       if (fr) fr.onclick = retryFeed;
     } else if (hf.view === "table") {
-      feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>Picks</th></tr></thead><tbody>${cards.map((c) => {
+      feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(ANALYSIS_MARKETS[hf.type] || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
         const { opt, safe, optOdds } = pairFor(c);
         const lines = [opt && `Optimistic: ${lbl(opt)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
-        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}</td><td>${lines.map(esc).join("<br>") || "—"}</td></tr>`;
+        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}</td><td>${hf.type ? homeMarketPanel(c) : lines.map(esc).join("<br>") || "—"}</td></tr>`;
       }).join("")}</tbody></table></div>`;
     } else {
       const byDay = new Map();
@@ -665,12 +668,11 @@
     $("aiGear").onclick = openAiSheet;
     renderProvChips([]);
     // cached analysis for today shows instantly; otherwise generate now.
-    // Context loads in parallel — the models wait at most 4s for it, because
-    // a prompt without tonight's injuries/lineups is the thing we're fixing.
+    // Build the prompt only after the shared context request has settled.
     const cached = aiCache().get(aiCacheKey(m));
-    const ctxP = m.sport === "football" ? loadContext(m) : Promise.resolve(null);
+    const ctxP = loadContext(m).catch(() => null);
     ctxP.then((c) => { if (current && current.key === m.key) renderContext(c); });
-    Promise.race([ctxP, new Promise((r) => setTimeout(() => r(null), 6500))])
+    ctxP
       .then(() => {
         if (!current || current.key !== m.key) return;
         if (cached) renderAIResult(cached, true);
@@ -1041,7 +1043,24 @@
   // stats tab lacks: injuries, projected XIs, referee, weather and H2H feed
   // one structured AI answer (goals, corners, fouls, cards, tackles, …).
   const sugCache = new Map(); // match key -> { at, items }
-  const SUG_MARKETS = ["goals", "corners", "cards", "fouls", "tackles", "throws", "saves", "shots"];
+  const SUG_MARKETS = Object.keys(ANALYSIS_MARKETS);
+  const pendingSuggestions = new Map();
+  const homeAnalysis = new Set();
+
+  function homeMarketPanel(m) {
+    const market = hf.type;
+    const cached = sugCache.get(m.key);
+    const fresh = cached && Date.now() - cached.at < 10 * 60e3;
+    const model = localSuggestions(m).find((s) => s.market === market);
+    const item = (fresh && cached.items.find((s) => s.market === market)) || model;
+    const busy = homeAnalysis.has(m.key);
+    const noData = market === "first_half_corners" && m.sport === "football"
+      ? "No first-half corner counts in the feed. Full-match corners do not support a first-half pick."
+      : "No reliable model pick for this market in this fixture.";
+    return `<div class="pair-lane"><small>${esc(ANALYSIS_MARKETS[market])}${item ? (item.local ? " · MODEL ONLY" : ` · AI REVIEW · ${esc(item.verdict)}`) : ""}</small>
+      ${item ? `<div><b>${esc(item.pick)}</b>${item.odds ? ` ${appx(item.odds)}` : ""}</div><div class="sug-reason">${esc(item.reason)}</div>` : `<div class="sug-reason">${esc(noData)}</div>`}
+      ${model && (!fresh || item?.local) ? `<button class="chip" data-home-analyze="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Checking match context…" : fresh ? "Retry AI review" : "Review with AI"}</button>` : ""}</div>`;
+  }
 
   function buildSugPrompt(m) {
     const ctx = getContext(m);
@@ -1051,7 +1070,7 @@
         bits.push(`Injuries/absences: ${ctx.injuries.map((i) =>
           `${i.name}${i.status ? ` (${i.status})` : ""}${i.team ? ` of ${i.team}` : ""}`).join("; ")}.`);
       } else {
-        bits.push("No injury news published for either side.");
+        bits.push("Player availability is unconfirmed.");
       }
       if (ctx.lineup?.length) {
         bits.push(`Official lineups: ${ctx.lineup.map((t) =>
@@ -1070,47 +1089,41 @@
       if (ctx.weather) bits.push(`Weather: ${ctx.weather.temp != null ? `${ctx.weather.temp}°C ` : ""}${ctx.weather.desc || ""}.`);
       if (ctx.h2h?.length) bits.push(`Head-to-head: ${h2hSummary(ctx, m)}.`);
     }
-    const prices = [];
-    for (const side of ["home", "away"]) {
-      for (const e of (m.metrics?.[side] || []).slice(0, 8)) {
-        prices.push(`${side === "home" ? "Home" : "Away"} ${lbl(e, side)} — ${e.confidence}% (${e.hits}/${e.games}), safe ${e.safeOdds}`);
-      }
-    }
-    if (prices.length) bits.push(`Model prices:\n${prices.join("\n")}`);
-    return `You are the match analyst for this fixture. Use the live context, not just the stats.\n`
-      + `${bits.join(" ")}\n`
-      + `Give ONE recommendation for each market that has data — goals, corners, fouls, cards, tackles, throw-ins, saves, shots. `
-      + `Per market pick a side/line (e.g. "Home over 5.5 corners", "Over 2.5 goals"), judge it against the context `
-      + `(an injury that breaks a run, a stubborn defence, referee cards, weather, lineups), and give a verdict: `
-      + `BACK (context supports it), DOWNGRADE (weaker than the price suggests), AVOID (context likely breaks it).\n`
-      + `Reply with ONLY minified JSON: {"suggestions":[{"market":"corners","pick":"<side or line>","verdict":"BACK|DOWNGRADE|AVOID","reason":"<max 18 words citing the context>"}]}`;
+    const lines = localSuggestions(m);
+    bits.push("Candidate lines (only assess these): " + lines.map((s) => `${s.market}: ${s.pick} — ${s.reason}`).join("; "));
+    return `Assess these match picks using the evidence below. Do not invent data, odds, or new lines. `
+      + `Do not treat unpublished lineups or referee assignments as evidence against a pick; cite an available fact or the sample.\n${bits.join(" ")}\n`
+      + `Reply only JSON: {"suggestions":[{"market":"<exact market ID>","pick":"<candidate line>","verdict":"BACK|DOWNGRADE|AVOID","reason":"<max 18 words>"}]}`;
   }
 
   function localSuggestions(m) {
     const items = [];
-    const seen = new Set();
-    const ctx = getContext(m);
-    const ctxBit = ctx?.injuries?.length ? `${ctx.injuries.length} player(s) flagged` : "";
     for (const market of SUG_MARKETS) {
-      let best = null;
-      let bestSide = "";
-      for (const side of ["home", "away"]) {
-        for (const e of (m.metrics?.[side] || [])) {
-          if (e.market !== market) continue;
-          if (!best || (e.confidence || 0) > (best.confidence || 0)) { best = e; bestSide = side; }
+      const candidates = [];
+      if (market === "first_half_goals") {
+        for (const t of [m.timing?.home, m.timing?.away]) {
+          if (t?.games >= 5 && t.htOver05Pct > 0) candidates.push({
+            market, label: "Over 0.5 first-half goals", confidence: t.htOver05Pct,
+            hits: Math.round(t.htOver05Pct * t.games / 100), games: t.games,
+          });
+        }
+      } else if (market !== "first_half_corners") {
+        for (const side of ["home", "away"]) {
+          for (const e of m.metrics?.[side] || []) {
+            const candidateMarket = e.type?.startsWith("saves_") ? "saves" : e.market;
+            if (candidateMarket !== market) continue;
+            if (market === "goals" && !/goals?|score|btts|clean sheet/i.test(e.label)) continue;
+            const teamLine = /^(team|home|away|saves)_/.test(e.type);
+            candidates.push({ ...e, label: teamLine ? `${side === "home" ? "Home" : "Away"} — ${lbl(e, side)}` : lbl(e) });
+          }
         }
       }
-      if (!best || seen.has(best.type)) continue;
-      seen.add(best.type);
-      const sideWord = bestSide === "home" ? "Home" : bestSide === "away" ? "Away" : "";
-      items.push({
-        market,
-        pick: `${sideWord ? `${sideWord} — ` : ""}${lbl(best, bestSide)}`,
+      const best = candidates.sort((a,b) => b.confidence - a.confidence)[0];
+      if (!best) continue;
+      items.push({ market, pick: best.label, local: true,
         verdict: best.confidence >= 75 ? "BACK" : best.confidence >= 60 ? "DOWNGRADE" : "AVOID",
-        reason: `${best.hits}/${best.games} last games · model ${best.confidence}%${ctxBit ? ` · ${ctxBit}` : ""} (local)`,
-        pct: best.confidence,
-        odds: best.safeOdds,
-      });
+        reason: `${best.hits}/${best.games} sampled matches · ${market === "first_half_goals" ? "hit rate" : "model"} ${best.confidence}%`,
+        pct: best.confidence, odds: best.safeOdds });
     }
     return items;
   }
@@ -1118,15 +1131,26 @@
   async function loadAiSuggestions(m, force) {
     const hit = sugCache.get(m.key);
     if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.items;
-    let items = null;
-    try {
-      const res = await AI.fanout(buildSugPrompt(m), 2, () => null);
-      const parsed = (res.results || []).map((r) => r.parsed?.suggestions).find((x) => x && x.length);
-      if (parsed) items = parsed.map((s) => ({ ...s, market: String(s.market).toLowerCase() }));
-    } catch { /* fall through to local */ }
-    if (!items || !items.length) items = localSuggestions(m).map((s) => ({ ...s, local: true }));
-    sugCache.set(m.key, { at: Date.now(), items });
-    return items;
+    if (pendingSuggestions.has(m.key)) return pendingSuggestions.get(m.key);
+    const promise = (async () => {
+      const candidates = localSuggestions(m);
+      if (!candidates.length) return [];
+      let reviews = [];
+      try {
+        await loadContext(m);
+        const res = await AI.fanout(buildSugPrompt(m), 1, () => null);
+        reviews = (res.results || []).flatMap((r) => r.parsed?.suggestions || []);
+      } catch { /* keep the clearly labelled model-only picks */ }
+      const items = candidates.map((s) => {
+        const review = reviews.find((r) => r.market.trim().toLowerCase() === s.market && r.reason &&
+          r.pick.trim().toLowerCase() === s.pick.trim().toLowerCase());
+        return review ? { ...s, local: false, reason: review.reason, verdict: review.verdict } : s;
+      });
+      sugCache.set(m.key, { at: Date.now(), items });
+      return items;
+    })();
+    pendingSuggestions.set(m.key, promise);
+    try { return await promise; } finally { pendingSuggestions.delete(m.key); }
   }
 
   function renderAiSuggestions() {
@@ -1146,7 +1170,7 @@
         <div class="sug-card">
           <div class="sug-top">
             <span class="sug-market">${esc(s.market)}</span>
-            <span class="verdict ${s.verdict}">${s.verdict}</span>
+            <span class="verdict ${s.verdict}">${s.local ? "MODEL ONLY" : s.verdict}</span>
           </div>
           <div class="sug-pick">${esc(s.pick)}${s.odds ? ` <b>${appx(s.odds)}</b>` : ""}${s.pct != null ? ` <span class="sug-pct">${s.pct}%</span>` : ""}</div>
           <div class="sug-reason">${esc(s.reason)}</div>
@@ -1178,6 +1202,7 @@
   // CORS) the moment a match is opened, with Open-Meteo as the weather
   // fallback — so a Thursday evening Europa League card is analysed with
   // tonight's reality, not last night's numbers.
+  const ctxPending = new Map();
   const ctxMem = new Map();          // matchKey -> {at, ctx}
 
   async function fetchJSON(url, ms = 8000) {
@@ -1191,13 +1216,31 @@
     finally { clearTimeout(t); }
   }
 
+  function summaryLineups(j) {
+    const teams = new Map();
+    for (const [groups, roster] of [[j?.boxscore?.startingLineups, false], [j?.rosters, true]]) {
+      for (const t of Array.isArray(groups) ? groups : []) {
+        const entries = roster ? (t.roster || []).filter((p) => p.starter === true)
+          : t.starters || t.athletes || [];
+        const players = entries.map((a) => a.athlete?.displayName || a.athlete?.fullName || a.displayName || a.fullName).filter(Boolean);
+        const team = t.team?.displayName || t.team?.name || "";
+        const id = t.team?.id == null ? null : String(t.team.id);
+        if (players.length && (id || team)) teams.set(id || team, { id, team, players, formation: t.formation });
+      }
+    }
+    return [...teams.values()];
+  }
+
   function parseSummaryContext(j, m) {
     const ctx = { injuries: [], officials: [], lineup: null, weather: null, h2h: [] };
     // injuries: [{athlete:{displayName,position}, status, team:{displayName}}] —
     // ESPN has shipped a few shapes, take whatever looks like a person
-    for (const it of (j?.header?.injuries || j?.injuries || [])) {
+    const injuryGroups = Array.isArray(j?.injuries) ? j.injuries : (j?.header?.injuries || []);
+    const injuryRows = injuryGroups.flatMap((g) => Array.isArray(g.injuries)
+      ? g.injuries.map((it) => ({ ...it, team: it.team || g.team })) : [g]);
+    for (const it of injuryRows) {
       const a = it.athlete || it.player || {};
-      const name = a.displayName || it.displayName || it.name;
+      const name = a.displayName || a.fullName || it.displayName || it.name;
       if (!name) continue;
       ctx.injuries.push({
         name,
@@ -1206,8 +1249,9 @@
         pos: (a.position && (a.position.abbreviation || a.position)) || "",
       });
     }
-    for (const o of (j?.gameInfo?.officials || [])) {
-      const name = o.displayName || o.name;
+    const officials = [j?.gameInfo?.officials, j?.header?.competitions?.[0]?.officials, j?.officials].find((v) => Array.isArray(v) && v.length) || [];
+    for (const o of officials) {
+      const name = o.displayName || o.fullName || o.name;
       if (!name) continue;
       ctx.officials.push({
         name,
@@ -1216,22 +1260,17 @@
     }
     const w = j?.gameInfo?.weather || j?.header?.weather || null;
     if (w) {
-      const temp = w.temp?.celsius ?? w.temp?.fahrenheit ?? w.temperature ?? w.temp;
+      const temp = w.temp?.celsius ?? (typeof w.temp?.fahrenheit === "number"
+        ? (w.temp.fahrenheit - 32) * 5 / 9 : w.temperature ?? w.temp);
       const desc = w.description || w.shortDescription || w.type || "";
       if (temp != null || desc) {
         ctx.weather = { temp: typeof temp === "number" ? Math.round(temp) : null, desc: String(desc) };
       }
     }
-    const lu = j?.boxscore?.startingLineups;
-    if (Array.isArray(lu) && lu.length) {
-      ctx.lineup = lu.map((t) => ({
-        team: t.team?.displayName || "",
-        players: (t.athletes || [])
-          .map((a) => a.athlete?.displayName || a.displayName).filter(Boolean),
-      })).filter((t) => t.players.length);
-    }
+    const lineups = summaryLineups(j);
+    ctx.lineup = lineups.length ? lineups : null;
     // head-to-head: ESPN summary carries the previous meetings
-    for (const g of (j?.headtohead || j?.headToHead || [])) {
+    for (const g of [j?.headtohead, j?.headToHead].find(Array.isArray) || []) {
       if (!Array.isArray(ctx.h2h) || ctx.h2h.length >= 5) break;
       const ht = g.homeTeam || g.home || {};
       const at = g.awayTeam || g.away || {};
@@ -1299,9 +1338,10 @@
     const season = new Date().getFullYear();
     let s = await fetchJSON(
       `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${key}/teams/${teamId}/schedule?season=${season}`);
-    if (!s) {
-      s = await fetchJSON(
+    if (!s?.events?.some((e) => e.status?.type?.completed || e.status?.type?.state === "post")) {
+      const fallback = await fetchJSON(
         `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${key}/teams/${teamId}/schedule`);
+      if (fallback?.events?.length) s = fallback;
     }
     if (!s) return [];
     const evs = (s.events || []).filter((e) => {
@@ -1314,14 +1354,9 @@
       const sum = await fetchSummaryEvent(key, e.id);
       if (!sum) return null;
       const box = sum.boxscore || {};
-      const lineup = (box.startingLineups || []).find(
-        (l) => String(l?.team?.id) === String(teamId));
-      const raw = Array.isArray(lineup?.starters) ? lineup.starters
-        : Array.isArray(lineup) ? lineup : [];
-      const starters = raw
-        .map((x) => x?.athlete?.displayName || x?.displayName || "")
-        .filter(Boolean);
-      let formation = null;
+      const lineup = summaryLineups(sum).find((l) => l.id === String(teamId));
+      const starters = lineup?.players || [];
+      let formation = typeof lineup?.formation === "string" ? lineup.formation : null;
       const bt = (box.teams || []).find((t) => String(t?.team?.id) === String(teamId));
       const f = bt?.formation;
       if (typeof f === "string" && f) formation = f;
@@ -1350,6 +1385,7 @@
   }
 
   function aggregateXI(games) {
+    games = games.filter((g) => g.starters.length || g.formation);
     if (!games.length) return null;
     const n = games.length;
     const starts = new Map();
@@ -1374,32 +1410,39 @@
     if (!m || m.sport !== "football") return null;
     const hit = ctxMem.get(m.key);
     if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.ctx;
+    if (ctxPending.has(m.key)) return ctxPending.get(m.key);
+    const promise = fetchMatchContext(m);
+    ctxPending.set(m.key, promise);
+    try {
+      const ctx = await promise;
+      ctxMem.set(m.key, { at: Date.now(), ctx });
+      return ctx;
+    } finally { ctxPending.delete(m.key); }
+  }
+
+  async function fetchMatchContext(m) {
     const evId = String(m.key).replace(/^espn-/, "");
-    const keys = LEAGUE_KEYS[m.league] || [];
-    let ctx = null;
-    let usedKey = null;
-    for (const k of keys) {
-      const j = await fetchJSON(
-        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${k}/summary?event=${evId}`);
-      if (j && (j.header || j.boxscore)) { ctx = parseSummaryContext(j, m); usedKey = k; break; }
+    const keys = [...new Set([m.raw?.espnKey, ...(LEAGUE_KEYS[m.league] || []), "all"].filter(Boolean))];
+    const lookup = (k) => fetchJSON(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/${k}/summary?event=${evId}`, 4500);
+    let sum = await lookup(keys[0]);
+    const usable = (j) => j?.header?.competitions?.length || j?.boxscore || j?.rosters;
+    let usedKey = keys[0];
+    if (!usable(sum) && keys.length > 1) {
+      const options = await Promise.all(keys.slice(1).map(async (key) => [key, await lookup(key)]));
+      [usedKey, sum] = options.find(([, j]) => usable(j)) || [];
     }
-    if (!ctx) ctx = { injuries: [], officials: [], lineup: null, weather: null, h2h: [] };
-    if (!ctx.weather && m.venue) ctx.weather = await weatherFor(m.venue, m.ts);
-    // Official XIs publish ~30 min before kickoff — for anything earlier,
-    // project the lineup from how the team actually lined up in its last 5.
-    if (!ctx.lineup?.length && usedKey) {
-      const ids = ctx.teamIds || { home: null, away: null };
-      if (ids.home && ids.away) {
-        const [hg, ag] = await Promise.all([
-          recentGames(usedKey, ids.home, evId, 5),
-          recentGames(usedKey, ids.away, evId, 5),
-        ]);
-        const home = aggregateXI(hg);
-        const away = aggregateXI(ag);
-        if (home || away) ctx.recent = { home, away };
-      }
-    }
-    ctxMem.set(m.key, { at: Date.now(), ctx });
+    const ctx = parseSummaryContext(usable(sum) ? sum : null, m);
+    ctx.summaryAvailable = Boolean(usable(sum));
+    const weather = !ctx.weather && m.venue ? weatherFor(m.venue, m.ts) : Promise.resolve(ctx.weather);
+    const ids = ctx.teamIds;
+    const scheduleKey = usedKey || keys[0];
+    const [home, away, conditions] = await Promise.all([
+      ids.home && (ctx.lineup?.length || 0) < 2 ? recentGames(scheduleKey, ids.home, evId, 3).then(aggregateXI) : null,
+      ids.away && (ctx.lineup?.length || 0) < 2 ? recentGames(scheduleKey, ids.away, evId, 3).then(aggregateXI) : null,
+      weather,
+    ]);
+    if (home || away) ctx.recent = { home, away };
+    ctx.weather = conditions;
     return ctx;
   }
 
@@ -1427,6 +1470,7 @@
       return;
     }
     const cards = [];
+    if (!ctx.summaryAvailable) cards.push(`<div class="ot-note">The ESPN match summary could not be loaded. Any weather shown comes from a separate source.</div>`);
     if (ctx.injuries.length) {
       const byTeam = new Map();
       for (const i of ctx.injuries) {
@@ -1438,7 +1482,7 @@
         ${[...byTeam].map(([t, list]) => `<div class="line"><b>${esc(t)}</b><br>${list.join("<br>")}</div>`).join("")}</div>`);
     } else {
       cards.push(`<div class="ctx-card"><h5>🏥 Injuries &amp; absences</h5>
-        <div class="line">None published for either side — both squads look intact.</div></div>`);
+        <div class="line">No injury reports in the source; player availability is unconfirmed.</div></div>`);
     }
     if (ctx.lineup?.length) {
       cards.push(`<div class="ctx-card"><h5>📋 Lineups</h5>
@@ -1688,7 +1732,7 @@
         cb.push(`Injuries/absences: ${ctx.injuries.map((i) =>
           `${i.name}${i.status ? ` (${i.status})` : ""}${i.team ? ` of ${i.team}` : ""}`).join("; ")}.`);
       } else {
-        cb.push("No injury news published for either side.");
+        cb.push("Player availability is unconfirmed.");
       }
       if (ctx.lineup?.length) {
         cb.push(`Official lineups: ${ctx.lineup.map((t) =>
@@ -1719,7 +1763,7 @@
       }
       ctxBlock = `\nLive context beyond the stats:\n${cb.join(" ")}\n`;
     }
-    return `You are a careful sports betting analyst who weighs live context, not just streaks. `
+    return `You are a careful sports betting analyst. Use the supplied context; if an item is unpublished, do not invent it or repeat missing fields as reasons. Use matchup and form evidence instead. `
       + `${bits.join(" ")}\n`
       + `Model top picks from historical hit rates:\n${lines.join("\n")}\n`
       + ctxBlock
@@ -1809,7 +1853,7 @@
     return aiCache._m;
   }
 
-  function aiCacheKey(m) { return `${m.key}|${watDate()}`; }
+  function aiCacheKey(m) { return `context-v2|${m.key}|${watDate()}`; }
 
   function aiCacheSave(key, val) {
     const c = aiCache();
@@ -1933,7 +1977,8 @@
         const el = $("ctxBody");
         if (el) el.innerHTML = `<div class="ai-thinking"><span class="spin"></span>
           Reloading injuries, lineups, officials, H2H, weather…</div>`;
-        loadContext(current, true).then((c) => { if (current) renderContext(c); });
+        const match = current;
+        loadContext(match, true).then((c) => { if (current?.key === match?.key) renderContext(c); }).catch(() => {});
       }
       generateAI(true);
     };
@@ -1957,6 +2002,7 @@
         Asking ${AI.providers().filter((p) => !AI.isCooled(p.id)).length} free AI models…</div>`;
     }
     try {
+      await loadContext(m).catch(() => null);
       const res = await AI.analyze(m, 3);
       aiCacheSave(key, res);
       if (current && current.key === m.key) renderAIResult(res, false);
@@ -2000,6 +2046,15 @@
 
     // delegated clicks: open outlook, star picks, metric sheets, track actions
     document.addEventListener("click", (e) => {
+      const review = e.target.closest("[data-home-analyze]");
+      if (review) {
+        const m = allCards.find((c) => c.key === review.dataset.homeAnalyze);
+        if (!m || homeAnalysis.has(m.key)) return;
+        homeAnalysis.add(m.key);
+        renderHome();
+        loadAiSuggestions(m, true).finally(() => { homeAnalysis.delete(m.key); renderHome(); });
+        return;
+      }
       const star = e.target.closest("[data-star]");
       if (star) {
         e.stopPropagation();
