@@ -260,6 +260,25 @@
 
   // optimistic + safe as a PAIR of two different selections — different lines
   // inside one market are fine, the identical pick twice is not.
+  // approximate-odds display: prices are model estimates, so they read as
+  // ">1.8" (take at or above), never as exact bookmaker quotes
+  function appx(x) {
+    return ">" + Number((+x || 0).toFixed(2));
+  }
+
+  // the REAL optimistic price — the feed floors optimisticOdds at 1.80, which
+  // fakes "1.8" on picks no bookmaker would price there (over 1.5 goals at
+  // 95% is ~1.21, not 1.8). Bookmakers genuinely offer ≥1.80 only when the
+  // modelled chance is ≤ ~64% — that is what may call itself optimistic.
+  function rawOptOdds(p) {
+    const c = Math.min(90, Math.max(2, p.confidence || 0));
+    return (1 / (c / 100)) * 1.15;
+  }
+
+  // optimistic + safe as a PAIR of two different selections — different lines
+  // inside one market are fine, the identical pick twice is not. The optimistic
+  // member must be a line that REALLY prices ≥1.80 (raw, unfloored), backed by
+  // its own hit rate; the safe member is the strongest different pick.
   function pairFor(m) {
     const picks = [];
     const seen = new Set();
@@ -269,12 +288,12 @@
         if (p && p.type && !seen.has(p.type)) { seen.add(p.type); picks.push(p); }
       }
     }
-    if (!picks.length) return { opt: null, safe: null };
-    const opt = picks.filter((p) => +p.optimisticOdds >= 1.8)
-      .sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0] || picks[0];
-    const safe = picks.filter((p) => p.type !== opt.type)
-      .sort((a, b) => (b.confidence || 0) - (a.confidence || 0))[0] || null;
-    return { opt, safe };
+    if (!picks.length) return { opt: null, safe: null, optOdds: null };
+    const byConf = (a, b) => (b.confidence || 0) - (a.confidence || 0);
+    const qualified = picks.filter((p) => rawOptOdds(p) >= 1.8).sort(byConf);
+    const opt = qualified[0] || picks.slice().sort(byConf)[0];
+    const safe = picks.filter((p) => p.type !== opt.type).sort(byConf)[0] || null;
+    return { opt, safe, optOdds: rawOptOdds(opt) };
   }
 
   function pickRow(m, p, first, role) {
@@ -295,9 +314,24 @@
       ? `<span class="lg-tag other">${SPORT_ICON[m.sport] || ""} ${esc(m.league)}</span>`
       : `<span class="lg-tag">${esc(m.league)}</span>`;
     const pr = pairFor(m);
-    const picks = m.top3.length
-      ? m.top3.map((p, i) => pickRow(m, p, i === 0,
-          p.type === pr.opt?.type ? "opt" : p.type === pr.safe?.type ? "safe" : "")).join("")
+    // two lanes at once — optimistic ABOVE safe, exactly like the last-10
+    // comparison rows: label, one approximate price, a confidence bar each
+    const lane = (p, role) => {
+      if (!p) return "";
+      const odds = role === "opt" ? appx(pr.optOdds) : appx(p.safeOdds);
+      return `<div class="pair-lane ${role}">
+        <div class="pl-top">
+          <span class="role-tag ${role}">${role === "opt" ? "OPTIMISTIC" : "SAFE"}</span>
+          <span class="pl-name">${esc(lbl(p))}${p.side && p.side !== "match" ? `<span class="side-tag">${p.side}</span>` : ""}</span>
+          ${starBtn(m, p, "star-btn")}
+          <span class="pl-odds">${odds}</span>
+        </div>
+        <div class="cr-bars"><span class="bar ${role === "opt" ? "h" : "a"}">
+          <i style="width:${Math.min(100, p.confidence || 0)}%"></i></span></div>
+      </div>`;
+    };
+    const picks = (pr.opt || pr.safe)
+      ? `${lane(pr.opt, "opt")}${lane(pr.safe, "safe")}`
       : `<div class="no-picks">No stored history for both teams yet — picks appear once the model has games on file.</div>`;
     return `<article class="mcard" data-open="${esc(m.key)}">
       <div class="mcard-top">${lgTag}<span>${esc(m.kickoffLabel)}</span>
@@ -402,7 +436,7 @@
       <div class="hp-right" style="display:flex;align-items:center;gap:10px">
         <div>
           <div class="hp-conf">${p.confidence}%</div>
-          <div class="hp-odds">opt <b>${p.optimisticOdds}</b> · safe ${p.safeOdds}</div>
+          <div class="hp-odds">${role === "opt" ? appx(rawOptOdds(p)) : appx(p.safeOdds)}</div>
         </div>
         ${starBtn(m, p, "hp-star")}
       </div>
