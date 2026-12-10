@@ -328,6 +328,22 @@ def top3_picks(rows_h: list[dict], rows_a: list[dict], baselines: dict,
     return picks
 
 
+def market_samples(rows_h: list[dict], rows_a: list[dict]) -> dict:
+    """Recent observed counts, kept separate by historical sample and scope."""
+    out = {}
+    for side, rows in (("home", rows_h), ("away", rows_a)):
+        columns = {
+            "goals_match": lambda r: r["total"], "goals_team": lambda r: r["gf"],
+            "corners_match": lambda r: r["m"].get("corners"),
+            "corners_team": lambda r: r["t"].get("corners"),
+            "first_half_goals_match": lambda r: r.get("ht_total"),
+            "btts_match": lambda r: int(r["gf"] > 0 and r["ga"] > 0),
+        }
+        out[side] = {key: [v for r in reversed(rows) if (v := get(r)) is not None][:HS.LOOKBACK]
+                     for key, get in columns.items()}
+    return out
+
+
 def build_feed(days: int) -> int:
     """Build data/matches.json. Called by the CLI and by hotstreaks.py at the
     end of every pipeline run (the workflow's own step cannot be added from
@@ -384,6 +400,7 @@ def build_feed(days: int) -> int:
             "top3": picks,
             "form": form_compare(rows_h, rows_a),
             "timing": {"home": goal_timing(rows_h), "away": goal_timing(rows_a)},
+            "marketSamples": market_samples(rows_h, rows_a),
             "metrics": {
                 "home": metric_explorer(rows_h, baselines, lg_h, True),
                 "away": metric_explorer(rows_a, baselines, lg_a, False),
