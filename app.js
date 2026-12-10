@@ -397,7 +397,7 @@
     const groups = [m?.top3 || [], m?.metrics?.home || [], m?.metrics?.away || [], m?.pool || []];
     for (const g of groups) {
       for (const p of g) {
-        if (p && p.type && !seen.has(p.type)) { seen.add(p.type); picks.push(p); }
+        if (p && p.type && Number.isFinite(p.confidence) && p.confidence > 0 && !seen.has(p.type)) { seen.add(p.type); picks.push(p); }
       }
     }
     if (!picks.length) return { opt: null, safe: null, optOdds: null };
@@ -609,18 +609,25 @@
     </div>`;
   }
 
+  function outlookPair(m) {
+    const { opt, safe } = pairFor(m);
+    const lane = (pick, i, role, label, reason) => pick
+      ? heroPick(m, pick, i, role)
+      : `<div class="pair-lane ${role}"><span class="role-tag ${role}">${label}</span>
+          <div class="hp-why">${reason}</div></div>`;
+    return `<div class="top3-hero">
+      ${lane(opt, 0, "opt", "OPTIMISTIC", "No data-backed pick meets the approximate odds threshold of &gt;1.8.")}
+      ${lane(safe, 1, "safe", "SAFE", "No separate safe pick is available from the stored data.")}
+    </div>`;
+  }
+
   function renderAI() {
     aiAutoRetried = false;
     const m = current;
     const box = $("ot-ai");
     if (!m) { box.innerHTML = ""; return; }
     const streakContext = lossNotes(m).map((note) => `<div class="ot-note"><b>Streak signal:</b> ${esc(note)} · No estimated odds</div>`).join("");
-    const heroes = m.top3.length
-      ? (() => { const pr2 = pairFor(m);
-          return `<div class="top3-hero">${m.top3.map((p, i) => heroPick(m, p, i,
-            p.type === pr2.opt?.type ? "opt" : p.type === pr2.safe?.type ? "safe" : "")).join("")}</div>`; })()
-      : `<div class="ot-note" style="margin-bottom:14px">No model picks for this fixture yet — both teams need games on file.</div>`;
-    // the 3 highest-possibility options come FIRST — everything else follows
+    const heroes = outlookPair(m);
     const ctxSection = m.sport === "football" ? `
       <div class="ot-section">
         <h4>Match context — what the AI weighs beyond the stats</h4>
@@ -629,7 +636,7 @@
       </div>` : "";
     box.innerHTML = `
       <div class="ot-section">
-        <h4>Top 3 model picks</h4>
+        <h4>Optimistic and Safe picks</h4>
         ${heroes}${streakContext}
       </div>
       ${ctxSection}
@@ -1119,8 +1126,8 @@
     const box = $("ot-aisug");
     if (!box || !m) return;
     if (m.sport !== "football") {
-      box.innerHTML = lossNotes(m).map((note) => `<div class="ot-note"><b>Streak signal:</b> ${esc(note)} · No estimated odds</div>`).join("")
-        || `<div class="ot-note">Contextual AI suggestions are currently available for football only.</div>`;
+      box.innerHTML = outlookPair(m) + (lossNotes(m).map((note) => `<div class="ot-note"><b>Streak signal:</b> ${esc(note)} · No estimated odds</div>`).join("")
+        || `<div class="ot-note">Contextual AI suggestions are currently available for football only.</div>`);
       return;
     }
     const paint = (items, loading) => {
@@ -1138,6 +1145,8 @@
         </div>`).join("");
       box.innerHTML = `
         <div class="ot-section">
+          <h4>Optimistic and Safe picks</h4>
+          ${outlookPair(m)}
           <h4>AI suggestions — per market, context-aware</h4>
           <div class="ot-note">The stats tab shows the numbers; this panel weighs them against injuries,
             projected lineups, referee, weather and head-to-head for
@@ -1989,7 +1998,9 @@
         const m = current && star.closest("#view-outlook") ? current
           : allCards.find((c) => c.key === star.closest("[data-open]")?.dataset.open);
         if (!m) return;
-        const p = (m.top3 || []).find((x) => x.type === star.dataset.star)
+        const pair = pairFor(m);
+        const p = [pair.opt, pair.safe].find((x) => x?.type === star.dataset.star)
+          || (m.top3 || []).find((x) => x.type === star.dataset.star)
           || (m.pool || []).find((x) => x.type === star.dataset.star);
         if (p) {
           Track.toggle(m, p);
