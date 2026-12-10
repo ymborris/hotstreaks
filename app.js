@@ -234,6 +234,55 @@
     return out;
   }
 
+  // ---- home filters: the streaks dashboard's toolset for the AI feed ----
+  const hf = { q: "", sort: "kickoff", when: "all", picks: false };
+  const HOME_WHEN = [["all", "Any kickoff"], ["3", "Next 3h"], ["6", "Next 6h"],
+    ["12", "Next 12h"], ["24", "Next 24h"], ["72", "3 days"], ["168", "7 days"]];
+  const HOME_SORT = [["kickoff", "Kickoff"], ["likely", "Most likely"], ["league", "League"]];
+
+  function renderHomeFilters() {
+    const sort = $("homeSort");
+    if (sort) {
+      sort.innerHTML = HOME_SORT.map(([k, l]) =>
+        `<button data-hsort="${k}" class="${hf.sort === k ? "active" : ""}">${l}</button>`).join("");
+    }
+    const when = $("homeWhen");
+    if (when) {
+      when.innerHTML = HOME_WHEN.map(([k, l]) =>
+        `<button class="chip ${hf.when === k ? "active" : ""}" data-hwhen="${k}">${l}</button>`).join("")
+        + `<button class="chip ${hf.picks ? "active" : ""}" data-hpicks="1">With AI picks</button>`;
+    }
+  }
+
+  function bindHomeFilters() {
+    const q = $("homeSearch");
+    if (q) {
+      q.addEventListener("input", () => { hf.q = q.value.trim().toLowerCase(); renderHome(); });
+    }
+    const sort = $("homeSort");
+    if (sort) {
+      sort.addEventListener("click", (e) => {
+        const b = e.target.closest("button[data-hsort]");
+        if (!b) return;
+        hf.sort = b.dataset.hsort;
+        renderHomeFilters();
+        renderHome();
+      });
+    }
+    const when = $("homeWhen");
+    if (when) {
+      when.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        if (b.dataset.hwhen) hf.when = b.dataset.hwhen;
+        else if (b.dataset.hpicks) hf.picks = !hf.picks;
+        else return;
+        renderHomeFilters();
+        renderHome();
+      });
+    }
+  }
+
   function rebuild() {
     allCards = [...normalizeFootball(footballFeed), ...otherCards];
     renderHome();
@@ -351,19 +400,41 @@
   }
 
   function renderHome() {
-    const cards = allCards
-      .filter((c) => homeSport === "all" || c.sport === homeSport)
-      .sort((a, b) => a.ts - b.ts);
+    let cards = allCards
+      .filter((c) => homeSport === "all" || c.sport === homeSport);
+    // kickoff window (streaks-dashboard style)
+    if (hf.when !== "all") {
+      const end = Date.now() / 1000 + (+hf.when) * 3600;
+      cards = cards.filter((c) => (c.ts || 0) <= end);
+    }
+    if (hf.picks) cards = cards.filter((c) => (c.top3 || []).length > 0);
+    if (hf.q) {
+      cards = cards.filter((c) =>
+        `${c.home.name} ${c.away.name} ${c.league}`.toLowerCase().includes(hf.q));
+    }
+    if (hf.sort === "likely") {
+      const top = (c) => Math.max(0, ...(c.top3 || []).map((p) => p.confidence || 0));
+      cards.sort((a, b) => top(b) - top(a) || a.ts - b.ts);
+    } else if (hf.sort === "league") {
+      cards.sort((a, b) => String(a.league).localeCompare(String(b.league)) || a.ts - b.ts);
+    } else {
+      cards.sort((a, b) => a.ts - b.ts);
+    }
     const feed = $("homeFeed");
     if (!cards.length) {
-      feed.innerHTML = footballFeed?.failed
-        ? `<div class="feed-empty"><b>Couldn't load matches — connection problem.</b><br>
+      if (footballFeed?.failed) {
+        feed.innerHTML = `<div class="feed-empty"><b>Couldn't load matches — connection problem.</b><br>
             The app already retried twice. Check your network and press Retry.</div>
           <div style="text-align:center;margin-top:10px">
-            <button class="btn-solid" id="feedRetry">Retry</button></div>`
-        : `<div class="feed-empty"><b>No fixtures in the feed yet.</b><br>
+            <button class="btn-solid" id="feedRetry">Retry</button></div>`;
+      } else if (hf.q || hf.when !== "all" || hf.picks) {
+        feed.innerHTML = `<div class="feed-empty"><b>No matches match those filters.</b><br>
+          Clear the search or widen the kickoff window.</div>`;
+      } else {
+        feed.innerHTML = `<div class="feed-empty"><b>No fixtures in the feed yet.</b><br>
         The nightly pipeline rebuilds it from ESPN + the stored model — if this
         persists, check the Actions tab. Other sports may still be loading…</div>`;
+      }
       const fr = $("feedRetry");
       if (fr) fr.onclick = retryFeed;
     } else {
@@ -416,6 +487,7 @@
     // reset to the AI tab every time a match is opened
     [...$("outlookTabs").children].forEach((b) => b.classList.toggle("active", b.dataset.ot === "ai"));
     $("ot-ai").classList.add("on");
+    $("ot-aisug").classList.remove("on");
     $("ot-data").classList.remove("on");
     renderAI();
     renderData();
@@ -849,6 +921,139 @@
         </div>
       </div>`;
     }).join("");
+  }
+
+  /* ================================================ AI suggestions ===== */
+  // Per-market recommendations for THIS match with the context aspect the
+  // stats tab lacks: injuries, projected XIs, referee, weather and H2H feed
+  // one structured AI answer (goals, corners, fouls, cards, tackles, …).
+  const sugCache = new Map(); // match key -> { at, items }
+  const SUG_MARKETS = ["goals", "corners", "cards", "fouls", "tackles", "throws", "saves", "shots"];
+
+  function buildSugPrompt(m) {
+    const ctx = getContext(m);
+    const bits = [`Match: ${m.home.name} vs ${m.away.name} — ${m.league}, ${m.kickoffLabel} WAT.`];
+    if (ctx) {
+      if (ctx.injuries.length) {
+        bits.push(`Injuries/absences: ${ctx.injuries.map((i) =>
+          `${i.name}${i.status ? ` (${i.status})` : ""}${i.team ? ` of ${i.team}` : ""}`).join("; ")}.`);
+      } else {
+        bits.push("No injury news published for either side.");
+      }
+      if (ctx.lineup?.length) {
+        bits.push(`Official lineups: ${ctx.lineup.map((t) =>
+          `${t.team}: ${t.players.slice(0, 11).join(", ")}`).join("; ")}.`);
+      } else if (ctx.recent) {
+        const pr = (r, n) => r
+          ? `${n}: projected ${r.topFormation ? r.topFormation[0] : "XI"} — usual starters ${
+              (r.usual.length ? r.usual : r.all.slice(0, 11)).slice(0, 8).map((p) => p.name).join(", ")}`
+          : null;
+        bits.push(`Projected lineups from last matches: ${
+          [pr(ctx.recent.home, m.home.name), pr(ctx.recent.away, m.away.name)].filter(Boolean).join("; ")}.`);
+      }
+      if (ctx.officials.length) {
+        bits.push(`Referee: ${ctx.officials[0].name}${ctx.officials[0].role ? ` (${ctx.officials[0].role})` : ""}.`);
+      }
+      if (ctx.weather) bits.push(`Weather: ${ctx.weather.temp != null ? `${ctx.weather.temp}°C ` : ""}${ctx.weather.desc || ""}.`);
+      if (ctx.h2h?.length) bits.push(`Head-to-head: ${h2hSummary(ctx, m)}.`);
+    }
+    const prices = [];
+    for (const side of ["home", "away"]) {
+      for (const e of (m.metrics?.[side] || []).slice(0, 8)) {
+        prices.push(`${side === "home" ? "Home" : "Away"} ${lbl(e, side)} — ${e.confidence}% (${e.hits}/${e.games}), safe ${e.safeOdds}`);
+      }
+    }
+    if (prices.length) bits.push(`Model prices:\n${prices.join("\n")}`);
+    return `You are the match analyst for this fixture. Use the live context, not just the stats.\n`
+      + `${bits.join(" ")}\n`
+      + `Give ONE recommendation for each market that has data — goals, corners, fouls, cards, tackles, throw-ins, saves, shots. `
+      + `Per market pick a side/line (e.g. "Home over 5.5 corners", "Over 2.5 goals"), judge it against the context `
+      + `(an injury that breaks a run, a stubborn defence, referee cards, weather, lineups), and give a verdict: `
+      + `BACK (context supports it), DOWNGRADE (weaker than the price suggests), AVOID (context likely breaks it).\n`
+      + `Reply with ONLY minified JSON: {"suggestions":[{"market":"corners","pick":"<side or line>","verdict":"BACK|DOWNGRADE|AVOID","reason":"<max 18 words citing the context>"}]}`;
+  }
+
+  function localSuggestions(m) {
+    const items = [];
+    const seen = new Set();
+    const ctx = getContext(m);
+    const ctxBit = ctx?.injuries?.length ? `${ctx.injuries.length} player(s) flagged` : "";
+    for (const market of SUG_MARKETS) {
+      let best = null;
+      let bestSide = "";
+      for (const side of ["home", "away"]) {
+        for (const e of (m.metrics?.[side] || [])) {
+          if (e.market !== market) continue;
+          if (!best || (e.confidence || 0) > (best.confidence || 0)) { best = e; bestSide = side; }
+        }
+      }
+      if (!best || seen.has(best.type)) continue;
+      seen.add(best.type);
+      const sideWord = bestSide === "home" ? "Home" : bestSide === "away" ? "Away" : "";
+      items.push({
+        market,
+        pick: `${sideWord ? `${sideWord} — ` : ""}${lbl(best, bestSide)}`,
+        verdict: best.confidence >= 75 ? "BACK" : best.confidence >= 60 ? "DOWNGRADE" : "AVOID",
+        reason: `${best.hits}/${best.games} last games · model ${best.confidence}%${ctxBit ? ` · ${ctxBit}` : ""} (local)`,
+        pct: best.confidence,
+        odds: best.safeOdds,
+      });
+    }
+    return items;
+  }
+
+  async function loadAiSuggestions(m, force) {
+    const hit = sugCache.get(m.key);
+    if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.items;
+    let items = null;
+    try {
+      const res = await AI.fanout(buildSugPrompt(m), 2, () => null);
+      const parsed = (res.results || []).map((r) => r.parsed?.suggestions).find((x) => x && x.length);
+      if (parsed) items = parsed.map((s) => ({ ...s, market: String(s.market).toLowerCase() }));
+    } catch { /* fall through to local */ }
+    if (!items || !items.length) items = localSuggestions(m).map((s) => ({ ...s, local: true }));
+    sugCache.set(m.key, { at: Date.now(), items });
+    return items;
+  }
+
+  function renderAiSuggestions() {
+    const m = current;
+    const box = $("ot-aisug");
+    if (!box || !m) return;
+    if (m.sport !== "football") {
+      box.innerHTML = `<div class="ot-note">AI suggestions are football-only for now — other sports keep their stats tabs.</div>`;
+      return;
+    }
+    const paint = (items, loading) => {
+      if (!current || current.key !== m.key) return;
+      const rows = (items || []).slice()
+        .sort((a, b) => SUG_MARKETS.indexOf(a.market) - SUG_MARKETS.indexOf(b.market))
+        .map((s) => `
+        <div class="sug-card">
+          <div class="sug-top">
+            <span class="sug-market">${esc(s.market)}</span>
+            <span class="verdict ${s.verdict}">${s.verdict}</span>
+          </div>
+          <div class="sug-pick">${esc(s.pick)}${s.odds ? ` <b>${appx(s.odds)}</b>` : ""}${s.pct != null ? ` <span class="sug-pct">${s.pct}%</span>` : ""}</div>
+          <div class="sug-reason">${esc(s.reason)}</div>
+        </div>`).join("");
+      box.innerHTML = `
+        <div class="ot-section">
+          <h4>AI suggestions — per market, context-aware</h4>
+          <div class="ot-note">The stats tab shows the numbers; this panel weighs them against injuries,
+            projected lineups, referee, weather and head-to-head for
+            <b>${esc(m.home.name)} vs ${esc(m.away.name)}</b>${loading ? "" : " — verdicts can override the model price"}.</div>
+          ${loading
+            ? `<div class="ai-thinking"><span class="spin"></span> Asking the models for per-market calls…</div>`
+            : rows || `<div class="ot-note">No market suggestions available yet.</div>`}
+        </div>`;
+    };
+    const cached = sugCache.get(m.key);
+    if (cached && Date.now() - cached.at < 10 * 60e3) { paint(cached.items, false); return; }
+    paint(null, true);
+    loadAiSuggestions(m).then((items) => {
+      if (current && current.key === m.key) paint(items, false);
+    });
   }
 
   /* ================================================== live context ===== */
@@ -1295,7 +1500,12 @@
     // hits its quota is cooled down (skipped for 15 min) and the wave refills
     // from the rest of the chain — the caller always gets an answer.
     async analyze(m, want = 3) {
-      const prompt = buildPrompt(m);
+      return this.fanout(buildPrompt(m), want, () => localAnalysis(m));
+    },
+
+    // generic sequential fan-out over the provider chain — shared by the
+    // match analysis and the per-market AI suggestions panel
+    async fanout(prompt, want = 3, localFallback) {
       const pool = this.providers().filter((p) => !this.isCooled(p.id));
       const results = [];
       const used = [];
@@ -1326,7 +1536,8 @@
         if (results.length < want) await sleep(900); // breathe between providers
       }
       if (!results.length) {
-        return { local: true, results: [{ provider: "Local fallback", parsed: localAnalysis(m) }],
+        return { local: true,
+                 results: [{ provider: "Local fallback", parsed: localFallback ? localFallback() : null }],
                  used: [], failed };
       }
       return { local: false, results, used, failed };
@@ -1420,16 +1631,28 @@
                 reason: typeof v.reason === "string" ? v.reason : "",
               }))
             : null;
+          const suggestions = Array.isArray(o.suggestions)
+            ? o.suggestions
+                .filter((x) => x && typeof x.market === "string" && typeof x.pick === "string")
+                .map((x) => ({
+                  market: String(x.market),
+                  pick: String(x.pick),
+                  verdict: /^(downgrade|avoid|back)$/i.test(String(x.verdict || ""))
+                    ? String(x.verdict).toUpperCase() : "BACK",
+                  reason: typeof x.reason === "string" ? x.reason : "",
+                }))
+            : null;
           return {
             pick: typeof o.pick === "string" ? o.pick : null,
             score: typeof o.score === "string" ? o.score : null,
             summary: typeof o.summary === "string" ? o.summary : s.slice(0, 400),
             verdicts,
+            suggestions,
           };
         }
       } catch { /* fall through to raw text */ }
     }
-    return { pick: null, score: null, summary: s.slice(0, 400), verdicts: null };
+    return { pick: null, score: null, summary: s.slice(0, 400), verdicts: null, suggestions: null };
   }
 
   function localAnalysis(m) {
@@ -1643,9 +1866,11 @@
     $("outlookTabs").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-ot]");
       if (!b) return;
-      [...$("outlookTabs").children].forEach((x) => x.classList.toggle("active", x === b));
+      [...$( "outlookTabs").children].forEach((x) => x.classList.toggle("active", x === b));
       $("ot-ai").classList.toggle("on", b.dataset.ot === "ai");
+      $("ot-aisug").classList.toggle("on", b.dataset.ot === "sug");
       $("ot-data").classList.toggle("on", b.dataset.ot === "data");
+      if (b.dataset.ot === "sug") renderAiSuggestions();
     });
     $("homeSports").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-hs]");
@@ -1752,6 +1977,8 @@
 
   async function boot() {
     renderSportChips();
+    renderHomeFilters();
+    bindHomeFilters();
     bindNav();
     badge();
     loadFeed();
