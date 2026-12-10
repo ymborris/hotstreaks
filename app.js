@@ -309,7 +309,7 @@
       </div>
       <div class="picks">
         <div class="picks-head"><span>AI top picks</span>
-          <span class="legend">optimistic / safe odds</span></div>
+          <span class="legend">approx odds (&gt;) · optimistic first</span></div>
         ${picks}
       </div>
       <button class="open-outlook">View match outlook →</button>
@@ -503,7 +503,7 @@
       ${others.map((p) => `<div class="vrow" data-metric="${esc(p.type)}" data-side="${esc(p.side || "")}">
         <span class="vr-label">${esc(lbl(p))}<span>${esc(p.team || p.side || "")}</span></span>
         <span class="vr-conf">${p.confidence}%</span>
-        <span class="vr-odds"><b>${p.optimisticOdds}</b> / ${p.safeOdds}</span>
+        <span class="vr-odds">${appx(p.safeOdds)}</span>
       </div>`).join("")}
       <div class="ot-note" style="margin-top:6px">Tap any row for the full stat + recommendation.</div>
     </div>`;
@@ -681,8 +681,8 @@
       <div class="md-kv">
         <div><b>${conf}%</b><span>model confidence</span></div>
         <div><b>${rec}</b><span>hits${pct != null ? ` · ${pct}%` : ""}</span></div>
-        <div><b>${e.optimisticOdds}</b><span>optimistic odds (floor 1.80) — primary</span></div>
-        <div><b>${e.safeOdds}</b><span>safe odds (break-even −5.5%) — secondary</span></div>
+        <div><b>${appx(rawOptOdds(e))}</b><span>optimistic odds (approx — only real at ≤~64% chance)</span></div>
+        <div><b>${appx(e.safeOdds)}</b><span>safe odds (approx — take at/above)</span></div>
       </div>
       ${ticks}
       <p class="md-why">The price is measured from this selection's own hit rate,
@@ -789,13 +789,14 @@
     }
     box.innerHTML = entries.map(([k, t]) => {
       const match = allCards.find((c) => c.key === t.matchKey);
-      const pr = match ? pairFor(match) : { opt: null, safe: null };
+      const pr = match ? pairFor(match) : { opt: null, safe: null, optOdds: null };
       const opt = pr.opt || t.pick;
+      const optOdds = pr.optOdds || rawOptOdds(opt);
       const safeLine = pr.safe
         ? `<div class="tc-line"><span class="role-tag safe">SAFE</span>
-            ${esc(lbl(pr.safe))} <b>${pr.safe.safeOdds}</b>${t.pick.type === pr.safe.type ? " ★" : ""}</div>`
+            ${esc(lbl(pr.safe))} <b>${appx(pr.safe.safeOdds)}</b>${t.pick.type === pr.safe.type ? " ★" : ""}</div>`
         : `<div class="tc-line"><span class="role-tag safe">SAFE</span>
-            this pick at <b>${t.pick.safeOdds}</b> ★</div>`;
+            this pick at <b>${appx(t.pick.safeOdds)}</b> ★</div>`;
       return `
       <div class="track-card" data-open-track="${esc(t.matchKey)}">
         <div>
@@ -803,13 +804,13 @@
           <div class="tc-meta">${SPORT_ICON[t.sport] || ""} ${esc(t.league)} · ${esc(t.kickoffLabel || t.date)}</div>
           <div class="tc-pair">
             <div class="tc-line"><span class="role-tag opt">OPTIMISTIC</span>
-              ${esc(lbl(opt))} <b>${opt.optimisticOdds}</b>${t.pick.type === opt.type ? " ★" : ""}</div>
+              ${esc(lbl(opt))} <b>${appx(optOdds)}</b>${t.pick.type === opt.type ? " ★" : ""}</div>
             ${safeLine}
           </div>
         </div>
         <div class="tc-right">
-          <div class="big">${opt.optimisticOdds}</div>
-          <div>optimistic · safe ${pr.safe ? pr.safe.safeOdds : t.pick.safeOdds}</div>
+          <div class="big">${appx(optOdds)}</div>
+          <div>optimistic · safe ${appx(pr.safe ? pr.safe.safeOdds : t.pick.safeOdds)}</div>
           <button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button>
         </div>
       </div>`;
