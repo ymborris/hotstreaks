@@ -37,6 +37,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
+import espn as ESPN
+
 # --------------------------------------------------------------------------
 # Configuration
 # --------------------------------------------------------------------------
@@ -215,8 +217,19 @@ def _throttle() -> None:
         _last_call[0] = time.time()
 
 
+# FotMob refuses datacentre IPs (TLS/SSL EOF or 403). A blocked URL costs
+# 4 tries + 10.5 s of backoff before giving up — across a 25-day fixture
+# window that alone is minutes of dead time every night. After two
+# consecutive connection-class failures (or one hard block), skip FotMob for
+# the next 10 minutes: espn_fixtures() covers the run instead.
+FOTMOB_OUT_UNTIL = [0.0]
+FOTMOB_BLOCK_SECONDS = 600
+
+
 def http_json(url: str, tries: int = 4, timeout: int = 25):
     """GET JSON with retries/backoff. Returns None on 404 or after giving up."""
+    if time.time() < FOTMOB_OUT_UNTIL[0]:
+        return None
     backoff = 1.5
     for attempt in range(tries):
         _throttle()
@@ -231,11 +244,18 @@ def http_json(url: str, tries: int = 4, timeout: int = 25):
                 time.sleep(backoff)
                 backoff *= 2
                 continue
+            if e.code in (401, 403):              # hard block: stop asking
+                FOTMOB_OUT_UNTIL[0] = time.time() + FOTMOB_BLOCK_SECONDS
+                log(f"  HTTP {e.code} on {url} — FotMob blocked, "
+                    f"circuit open {FOTMOB_BLOCK_SECONDS // 60} min (ESPN fallback)")
+                return None
             log(f"  HTTP {e.code} on {url}")
             return None
         except Exception as e:                    # timeouts, resets, bad JSON
-            if attempt == tries - 1:
-                log(f"  fetch failed ({type(e).__name__}) {url}")
+            if attempt >= 1:                      # 2nd failure: host is down/blocking
+                FOTMOB_OUT_UNTIL[0] = time.time() + FOTMOB_BLOCK_SECONDS
+                log(f"  fetch failed ({type(e).__name__}) {url} — FotMob unreachable, "
+                    f"circuit open {FOTMOB_BLOCK_SECONDS // 60} min (ESPN fallback)")
                 return None
             time.sleep(backoff)
             backoff *= 2
@@ -480,24 +500,52 @@ def fetch_window(start: str, end: str, have: dict[int, dict], max_details: int,
     """
     Fetch day trees for [start..end], enrich finished matches we don't have
     stats for, and hand each finished batch to `sink` (so a long run persists
-    progress as it goes).  Returns (records written, still awaiting stats).
+    progress as it goes).  FotMob first per day; days FotMob has nothing for
+    (blocked / outage) are re-fetched from ESPN.  Returns (records written,
+    still awaiting stats).
     """
     d0 = datetime.strptime(start, "%Y-%m-%d").date()
     d1 = datetime.strptime(end, "%Y-%m-%d").date()
     days = [(d0 + timedelta(days=i)).strftime("%Y-%m-%d") for i in range((d1 - d0).days + 1)]
 
     raw: list[dict] = []
+    empty_days: list[str] = []
     with ThreadPoolExecutor(max_workers=WORKERS_TREE) as ex:
-        for res in ex.map(lambda dd: tree_fixtures(parse_day(dd), TRACKED_IDS), days):
-            raw.extend(res)
+        for dd, res in zip(days, ex.map(lambda dd: tree_fixtures(parse_day(dd), TRACKED_IDS),
+                                        days)):
+            if res:
+                raw.extend(res)
+            else:
+                empty_days.append(dd)
+    if empty_days:
+        log(f"  FotMob empty on {len(empty_days)} day(s) "
+            f"({empty_days[0]}..{empty_days[-1]}) — ESPN fallback")
+        raw.extend(espn_fixtures(empty_days[0], empty_days[-1], have, finished=True))
 
+    # A team plays at most once per date, so (date, team id) is a source-proof
+    # duplicate key: FotMob and ESPN report the same match under different ids,
+    # and storing both would count the game twice in every run.
+    have_td: set[tuple] = set()
+    for m in have.values():
+        for s in ("h", "a"):
+            tid = (m.get(s) or {}).get("id")
+            if tid is not None:
+                have_td.add((m.get("date"), tid))
     seen: set[int] = set()
     finished: list[dict] = []
     for f in raw:                                  # de-dupe (late kickoffs can repeat)
         if f["id"] in seen or not f["fin"]:
             continue
+        if f["id"] not in have:                    # stored ids re-enter for stats only
+            if any((f.get(s, {}).get("id") is not None
+                    and (f.get("date"), f[s].get("id")) in have_td) for s in ("h", "a")):
+                continue                           # same match already stored (other source)
         seen.add(f["id"])
         finished.append(f)
+        for s in ("h", "a"):
+            tid = f[s].get("id")
+            if tid is not None:
+                have_td.add((f["date"], tid))
     if not finished:
         return 0, 0
 
@@ -517,6 +565,8 @@ def fetch_window(start: str, end: str, have: dict[int, dict], max_details: int,
         def work(f):
             if time.time() > deadline:
                 return None
+            if f.get("src") == "espn":             # FotMob ids mean nothing to ESPN
+                return (f["id"], ESPN.fetch_summary(f["espnEvent"], f["espnKey"]))
             return (f["id"], parse_details(f["id"]))
 
         details: dict[int, dict] = {}
@@ -544,15 +594,115 @@ def fetch_window(start: str, end: str, have: dict[int, dict], max_details: int,
     return written, len(deferred)
 
 
-def fetch_forward(days: int = FIXTURE_DAYS) -> list[dict]:
-    """Every match (any competition) in the next `days` days."""
+def fetch_forward(days: int = FIXTURE_DAYS, have: dict | None = None) -> list[dict]:
+    """Every match (any competition) in the next `days` days.
+
+    FotMob first per day; days FotMob has nothing for come from ESPN (which
+    also pre-seeds the venue cache from the scoreboard payload).
+    """
     today = datetime.now(WAT).date()
     window = [(today + timedelta(days=i)).strftime("%Y-%m-%d") for i in range(days + 1)]
     out: list[dict] = []
+    empty_days: list[str] = []
     with ThreadPoolExecutor(max_workers=WORKERS_TREE) as ex:
-        for res in ex.map(lambda dd: tree_fixtures(parse_day(dd), None), window):
-            out.extend(res)
+        for dd, res in zip(window, ex.map(lambda dd: tree_fixtures(parse_day(dd), None),
+                                          window)):
+            if res:
+                out.extend(res)
+            else:
+                empty_days.append(dd)
+    if empty_days:
+        have = have if have is not None else load_history()
+        log(f"  FotMob empty on {len(empty_days)} forward day(s) "
+            f"({empty_days[0]}..{empty_days[-1]}) — ESPN fixtures")
+        fx = espn_fixtures(empty_days[0], empty_days[-1], have, finished=None)
+        out.extend(fx)
+        seed_venues(fx)
     return out
+
+
+# --------------------------------------------------------------------------
+# ESPN fallback — FotMob refuses datacentre IPs (GitHub Actions)
+# --------------------------------------------------------------------------
+
+# FotMob ids are 7-digit (4.3M-10M) or 10-digit (>=1,000,003,133); a 9 prefix
+# puts ESPN's 9-digit event ids (401719760 -> 9401719760) above FotMob's whole
+# id space, so the two sources can never collide inside history. Ids stay int:
+# load/append sort on (date, id) and a mixed int/str comparison would raise.
+ESPN_ID_BASE = 9_000_000_000
+_espn_used = [False]              # did this run touch ESPN at all?
+
+
+def espn_fixtures(start: str, end: str, have: dict, finished: bool | None = None) -> list[dict]:
+    """ESPN scoreboards [start..end] -> hotstreaks fixture dicts.
+
+    Team ids are resolved against stored history (exact name, then token
+    overlap) so the fixture looks identical to a FotMob one to the streak
+    engine; matches where neither side is known are dropped — the engine
+    skips them anyway (id None) and they would only bloat history.
+    """
+    name2id, id2obj = ESPN.team_maps(have)
+    d0 = datetime.strptime(start, "%Y-%m-%d").date()
+    d1 = datetime.strptime(end, "%Y-%m-%d").date()
+    days = [(d0 + timedelta(days=i)).strftime("%Y-%m-%d") for i in range((d1 - d0).days + 1)]
+    out: list[dict] = []
+    seen: set[int] = set()
+    with ThreadPoolExecutor(max_workers=WORKERS_TREE) as ex:
+        for entries in ex.map(ESPN.fetch_day, days):
+            for e in entries:
+                f = ESPN.parse_event(e)
+                if not f or not f.get("id"):
+                    continue
+                if finished is True and not f["fin"]:
+                    continue
+                if finished is False and f["fin"]:
+                    continue
+                try:
+                    eid = ESPN_ID_BASE + int(str(f["id"]).strip())
+                except (TypeError, ValueError):
+                    continue
+                if eid in seen:
+                    continue
+                h, a = espn_side(f["h"], name2id, id2obj), espn_side(f["a"], name2id, id2obj)
+                if h["id"] is None and a["id"] is None:
+                    continue
+                seen.add(eid)
+                out.append({
+                    "id": eid, "lg": f["lg"], "ctry": LABEL_COUNTRY.get(f["lg"]),
+                    "utc": f["utc"], "date": f["date"], "h": h, "a": a,
+                    "sc": f["sc"], "fin": f["fin"],
+                    "venue": f.get("venue"),
+                    "src": "espn", "espnEvent": str(f["id"]).strip(),
+                    "espnKey": f.get("key") or (ESPN.LEAGUES.get(f["lg"]) or ("",))[0],
+                })
+    if out:
+        _espn_used[0] = True
+    return out
+
+
+def espn_side(d: dict, name2id: dict, id2obj: dict) -> dict:
+    """ESPN team -> history-canonical {id, n, s, l} (or an unresolved stub)."""
+    tid = ESPN.match_team(d.get("name") or "", d.get("short") or "", name2id)
+    if tid is not None and tid in id2obj:
+        return dict(id2obj[tid])
+    name = d.get("name") or ""
+    return {"id": None, "n": name, "s": d.get("short") or name, "l": name}
+
+
+def seed_venues(fixtures: list[dict]) -> None:
+    """Pre-fill venue_cache.json from ESPN payloads (FotMob would 404 on
+    ESPN ids, and enrich_venues skips ids already in the cache)."""
+    add = {str(f["id"]): f["venue"].strip() for f in fixtures
+           if f.get("venue") and f.get("id") is not None}
+    if not add:
+        return
+    cache = load_venue_cache()
+    for k, v in add.items():
+        if not cache.get(k):
+            cache[k] = v
+    with open(VENUE_CACHE, "w", encoding="utf-8") as fh:
+        json.dump(cache, fh, ensure_ascii=False, sort_keys=True)
+        fh.write("\n")
 
 
 # --------------------------------------------------------------------------
@@ -1530,6 +1680,25 @@ def main() -> int:
         start = (today - timedelta(days=args.days)).strftime("%Y-%m-%d")
         end = today.strftime("%Y-%m-%d")
 
+        # Self-heal: if the archive stops before the refresh window (the run
+        # was down, or the source blocked us), walk back to the first missing
+        # day so the gap closes on the next successful run. Capped at 31 days
+        # per run so a long outage cannot blow the budget — anything older is
+        # left for --mode backfill.
+        if have:
+            last_date = max((m.get("date") or "" for m in have.values()))
+            if last_date and last_date < start:
+                heal = (datetime.strptime(last_date, "%Y-%m-%d").date()
+                        + timedelta(days=1)).strftime("%Y-%m-%d")
+                floor = (today - timedelta(days=31)).strftime("%Y-%m-%d")
+                if heal < floor:
+                    log(f"  history gap older than 31 days (stops at {last_date}); "
+                        f"healing from {floor} — the older part needs --mode backfill")
+                    heal = floor
+                if heal < start:
+                    log(f"  history stops at {last_date} — healing {heal} .. {start}")
+                    start = heal
+
         # If the set of tracked competitions changes (e.g. European competitions
         # are added), already-walked dates are missing those matches, so restart
         # the backfill from the top. Stored matches are skipped, only new ones
@@ -1584,7 +1753,7 @@ def main() -> int:
     log(f"building from {len(have)} matches")
     fixtures_by_team: dict[int, list[dict]] = {}
     if args.mode != "rebuild":
-        fx = fetch_forward()
+        fx = fetch_forward(have=have)
         team_ids = {t for m in have.values() for t in (m["h"].get("id"), m["a"].get("id")) if t}
         for f in fx:
             for side in ("h", "a"):
@@ -1687,7 +1856,8 @@ def main() -> int:
     payload = {
         "generatedAt": datetime.now(WAT).isoformat(timespec="seconds"),
         "asOf": as_of,
-        "source": "FotMob (fotmob.com)",
+        "source": ("FotMob (fotmob.com) + ESPN (espn.com) fallback"
+                   if _espn_used[0] else "FotMob (fotmob.com)"),
         "eventCount": len(have),
         "teamCount": teams_count,
         "streakCount": len(streaks),
@@ -1721,6 +1891,21 @@ def main() -> int:
     os.replace(tmp, OUT_JSON)
     log(f"wrote {OUT_JSON}: {len(streaks)} runs · {teams_count} teams · "
         f"{len(have)} matches · as of {as_of}")
+
+    # The Home feed (data/matches.json) rides along with this run: matches.py
+    # reads the streaks.json just written plus the archive, so it belongs here
+    # rather than in a workflow step (the workflow file cannot be edited from
+    # every GitHub connection — see README). A feed failure must never fail
+    # the streak run, and a pure recompute touches no network, so it is
+    # skipped in rebuild mode.
+    if args.mode != "rebuild":
+        try:
+            import matches as FEED
+            FEED.build_feed(days=7)
+        except Exception as e:
+            log(f"  match feed failed ({type(e).__name__}: {e}) — "
+                f"data/matches.json left as it was")
+
     log(f"finished in {time.time() - t0:.0f}s ({added} new match records)")
     return 0
 

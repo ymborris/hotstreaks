@@ -16,27 +16,79 @@ GitHub Actions (cron 23:00 UTC = 00:00 WAT, plus 06:00 WAT catch-up)
         │
         ├─ scripts/hotstreaks.py --mode full      (football)
         │     1. reads FotMob's day feed for the last few days (results, fixtures)
+        │        — any day FotMob has nothing for (blocked / outage) is re-fetched
+        │        from ESPN via scripts/espn.py; a 10-minute circuit breaker keeps a
+        │        blocked FotMob from costing minutes of retries every night
         │     2. fetches per-match stats (shots, SOT, xG, corners, cards, fouls,
         │        throw-ins, tackles, interceptions, saves, possession, offsides)
         │     3. appends new matches to data/history/<season>.jsonl   ← the archive
         │     4. extends the two-season backfill by one chunk (until 2024-08-01)
+        │        and self-heals any gap ≤31 days old before the refresh window
         │     5. evaluates all 78 run types per team
         │     6. writes data/streaks.json (runs · rankings · tickets)
         │
         ├─ scripts/sports.py --mode full     (other sports)
         │     nflverse / MLB / NHL / ESPN  →  data/sports.json
         │
+        ├─ scripts/matches.py --days 7       (the AI match feed)
+        │     ESPN fixtures × stored model  →  data/matches.json
+        │
         ├─ scripts/tickets.py                (cross-sport tickets)
         │     both selection pools, next 24 h only  →  data/tickets.json
         │
         └─ git commit + push  →  GitHub Pages serves the new JSON
 
-Browser: index.html fetches ./data/streaks.json + sports.json + tickets.json (cache-busted)
+Browser: app.js fetches ./data/matches.json + sports.json first (Home tab),
+         then streaks.json + tickets.json lazily when the Streaks tab opens
 ```
 
 The archive is append-only and self-healing: a match is fetched once, stats never
 change afterwards, and re-running the pipeline is always safe (it skips what it
 already has and only re-fetches the last few days).
+
+### Source resilience: FotMob → ESPN fallback
+
+FotMob refuses datacentre IPs (TLS/SSL EOF, or 403) — the exact addresses GitHub
+Actions runs from. Before the fallback existed that meant history silently froze
+(the runs stayed green while every fetch returned nothing). Now:
+
+* **Per-day fallback.** Each day is tried on FotMob first; days with nothing come
+  from ESPN's keyless scoreboard (`site.web.api.espn.com`, the same host the other
+  sports already use). Results, fixtures and per-match summaries all flow through
+  `scripts/espn.py`, which both pipelines share.
+* **Circuit breaker.** After two connection failures (or one 403) FotMob is skipped
+  for 10 minutes, so a blocked source costs seconds instead of minutes of backoff.
+* **One match, one record.** ESPN event ids are namespaced (`9` + id) so they are
+  integers that can never collide with FotMob's id space, and a `(date, team)`
+  dedup key stops the same match arriving from both sources from counting twice.
+* **Gap self-heal.** If the archive stops before the refresh window, the run walks
+  back to the first missing day (capped at 31 days per run) so downtime repairs
+  itself on the next successful run; older gaps are left for `--mode backfill`.
+* **Venues for free.** ESPN scoreboards carry the stadium, so it is pre-seeded
+  into `data/venue_cache.json` instead of costing a FotMob lookup that would 404.
+
+The payload's `source` field says which path was used
+(`FotMob (fotmob.com) + ESPN (espn.com) fallback`).
+
+### The app: Home, Match outlook, Track
+
+The site is a small SPA with a bottom nav (`index.html` + `app.css` + `app.js`):
+
+| View | What it shows |
+|---|---|
+| **Home** | The match feed: every fixture in the next 7 days, grouped by day, each card with form dots, a live countdown and the **AI top picks (3)** — confidence bar plus **safe and optimistic odds** (optimistic is floored at 1.80). ⚽ comes from `data/matches.json`; the other sports are grouped out of `data/sports.json` next-fixtures with the same top-3 treatment. Sport chips filter the feed. |
+| **Match outlook** | Tap any card. **AI outlook** tab: the 3 highest-possibility picks as hero cards *first* (#1 highlighted), then the multi-model narrative, the value finder (every priced market, tappable) and goal timing. **Match data** tab: last-10 comparison bars (goals, conceded, xG, shots, possession), the 1H/2H split with HT-over rates, and the best option per market per team — every metric is clickable and opens a detail sheet with the stat, the record, the safe/optimistic odds and a bet/pass recommendation. |
+| **Streaks** | The original dashboard (streaks · consistency · rankings · high odds · accumulators), unchanged — but its 16 MB `streaks.json` now loads only when the tab is first opened, so Home paints instantly. |
+| **Track** | Every pick starred with ★ (in the feed or in an outlook) lands here with its model odds, stored in `localStorage` on the device. |
+
+**The AI outlook uses every free AI the browser can reach, with automatic
+failover.** The chain starts with the keyless Pollinations models (OpenAI, Mistral,
+Llama, Qwen), adds Google Gemini / Groq / OpenRouter when you paste a key in ⚙
+settings, and fans out to up to three providers at once so the panel can say
+*"2 of 3 models agree on …"*. A provider that errors or hits its quota is cooled
+down for 15 minutes and the next one in the chain takes over; if every provider
+fails, a local analysis built from the stored model data is shown — the panel
+never comes up empty. Results are cached per match per day.
 
 ### The dashboard tabs
 
@@ -275,10 +327,14 @@ CONCACAF Champions Cup are one line each the same way.
 
 | Path | What it is |
 |---|---|
-| `index.html` | The dashboard. Same UI as before, but the inline dataset is gone and it loads `data/streaks.json`. |
-| `scripts/hotstreaks.py` | Football pipeline: fixtures, stats, streaks, model prices, rankings, high odds. Standard library only. |
+| `index.html` | The app shell: Home / Match outlook / Track views plus the original dashboard (which boots lazily). Loads `app.css` and `app.js`. |
+| `app.css`, `app.js` | The SPA: home feed, outlook (top-3 hero cards, metric sheets), track, and the multi-AI failover chain (Pollinations keyless + optional Gemini/Groq/OpenRouter keys + local fallback). |
+| `scripts/hotstreaks.py` | Football pipeline: fixtures (FotMob with ESPN fallback), stats, streaks, model prices, rankings, high odds. Standard library only. |
+| `scripts/espn.py` | Shared ESPN client: 67 tracked league keys, throttle/retries, parallel day sweeps, `parse_event`, `fetch_summary`, team-name → id matching. Used by both pipelines. |
+| `scripts/matches.py` | The AI match feed: next 7 days of ESPN fixtures × the stored model → `data/matches.json` (top-3 picks, form, timing, per-market metrics). |
 | `scripts/sports.py` | The other sports: sources, history, streaks and model prices for NFL + NCAA football, NBA + WNBA + NCAA basketball, ATP + WTA tennis, MLB and NHL. |
 | `scripts/tickets.py` | Merges every sport's priced selections into the day's three tickets (`data/tickets.json`). |
+| `data/matches.json` | The Home feed (rebuilt every run by `matches.py`). |
 | `data/tickets.json` | The three tickets the page renders. |
 | `data/selections_football.json`, `data/selections_sports.json` | The priced selection pools the ticket builder reads. |
 | `.github/workflows/daily.yml` | The nightly schedule, manual trigger, and the commit step. The sanity block now also refuses to deploy a bad consistency list: it checks `statsCount` matches the rows, that every row is 8-of-10-or-better (`hits >= 8`, `hits <= games <= 10`), that each sport reported its own list, and it warns (without failing) when the list is thinner than expected. |
@@ -414,4 +470,6 @@ backoff, and every finished match is only ever fetched once.
 | Commits fail with 403 | *Settings → Actions → General → Workflow permissions* → "Read and write permissions". |
 | Runs are still short after the first day | Backfill is still working backwards (~2 months per run). Use the one-shot recipe above (max_details 30000) or upload the archive. |
 | Want it more/less frequent | Edit the `cron:` lines in `.github/workflows/daily.yml` (times are UTC; WAT = UTC+1). |
-| First run can't reach FotMob | The runner is probably blocked by the data source. Re-run it; if it persists, tell me and I'll switch the fetch layer to the keyless ESPN endpoints (same fields except throw-ins). |
+| First run can't reach FotMob | Expected on datacentre IPs — the run automatically falls back to ESPN (`source` in `streaks.json` will say so) and the circuit breaker keeps the run fast. Check the log lines "ESPN fallback" in the Actions output. |
+| Subtitle shows "FotMob + ESPN fallback" for days | FotMob is blocking the runner again. Nothing to do: ESPN covers results, fixtures and stats; the run self-heals any gap once FotMob recovers (records are deduped across the two sources). |
+| Home tab shows a sample feed | `data/matches.json` is regenerated by the nightly run (`matches.py` step). If the matches step is missing from the workflow, re-run it once via *Actions → Run workflow*. |
