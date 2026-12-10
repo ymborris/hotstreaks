@@ -314,7 +314,7 @@
     return (m.pool || []).map((p) => sportLine(m, p)).filter((p) => p?.market === market && p.confidence > 0);
   }
   function sportSuggestion(m, market, filter) {
-    const picks = sportCandidates(m, market).filter((p) => (!filter.scope || p.scope === filter.scope) &&
+    const picks = sportCandidates(m, market).filter((p) => pricedSafe(p) && (!filter.scope || p.scope === filter.scope) &&
       (!filter.line || p.threshold === +filter.line) && (!filter.direction || p.direction === filter.direction));
     const p = picks.sort((a,b) => b.confidence - a.confidence)[0];
     return p ? { market, pick: p.pick, local: true, pct: p.confidence, odds: p.safeOdds,
@@ -560,6 +560,17 @@
   // fakes "1.8" on picks no bookmaker would price there (over 1.5 goals at
   // 95% is ~1.21, not 1.8). Bookmakers genuinely offer ≥1.80 only when the
   // modelled chance is ≤ ~64% — that is what may call itself optimistic.
+  const MIN_ESTIMATED_ODDS = 1.2;
+  const MIN_OPTIMISTIC_ODDS = 1.8;
+  const eligibleOdds = (odds) => Number.isFinite(Number(odds)) && Number(odds) >= MIN_ESTIMATED_ODDS;
+  const pricedSafe = (p) => eligibleOdds(p?.safeOdds);
+  const optimisticEligible = (p) => p?.confidence > 0 && rawOptOdds(p) >= MIN_OPTIMISTIC_ODDS;
+  function eligibleAnalysisPicks(m) {
+    return [...(m.top3 || []), ...finderPool(m)].filter(pricedSafe)
+      .filter((p, i, all) => all.findIndex((q) => q.type === p.type) === i)
+      .sort((a,b) => b.confidence - a.confidence).slice(0, 3);
+  }
+
   function rawOptOdds(p) {
     const c = Math.min(90, Math.max(2, p.confidence || 0));
     return (1 / (c / 100)) * 1.15;
@@ -581,22 +592,10 @@
     }
     if (!picks.length) return { opt: null, safe: null, optOdds: null };
     const byConf = (a, b) => (b.confidence || 0) - (a.confidence || 0);
-    const qualified = picks.filter((p) => rawOptOdds(p) >= 1.8).sort(byConf);
+    const qualified = picks.filter((p) => optimisticEligible(p)).sort(byConf);
     const opt = qualified[0] || null;
-    const safe = picks.filter((p) => p.type !== opt?.type).sort(byConf)[0] || null;
+    const safe = picks.filter((p) => p.type !== opt?.type && pricedSafe(p)).sort(byConf)[0] || null;
     return { opt, safe, optOdds: opt ? rawOptOdds(opt) : null };
-  }
-
-  function pickRow(m, p, first, role) {
-    const tag = role === "opt" ? `<span class="role-tag opt">OPTIMISTIC</span>`
-      : role === "safe" ? `<span class="role-tag safe">SAFE</span>` : "";
-    return `<div class="pick${first ? " first" : ""}">
-      <span class="rk">${first ? "1" : ""}</span>
-      <span class="plabel">${tag}${esc(lbl(p, m))}</span>
-      <span class="conf"><span class="num">${p.confidence}%</span>
-        <span class="bar"><i style="width:${Math.min(100, p.confidence)}%"></i></span></span>
-      <span class="odds"><b>${p.optimisticOdds}</b> / ${p.safeOdds}${starBtn(m, p, "star-btn")}</span>
-    </div>`;
   }
 
   function lossNotes(m) {
@@ -622,7 +621,8 @@
     // two lanes at once — optimistic ABOVE safe, exactly like the last-10
     // comparison rows: label, one approximate price, a confidence bar each
     const lane = (p, role) => {
-      if (!p) return "";
+      if (!p) return `<div class="pair-lane ${role}"><span class="role-tag ${role}">${role === "opt" ? "OPTIMISTIC" : "SAFE"}</span>
+        <div class="sug-reason">${role === "opt" ? "No checked line meets the unfloored 1.80 minimum." : "No separate line meets the 1.20 minimum."}</div></div>`;
       const odds = role === "opt" ? appx(pr.optOdds) : appx(p.safeOdds);
       return `<div class="pair-lane ${role}">
         <div class="pl-top">
@@ -636,9 +636,7 @@
       </div>`;
     };
     const notes = lossNotes(m);
-    const picks = (pr.opt || pr.safe)
-      ? `${lane(pr.opt, "opt")}${lane(pr.safe, "safe")}`
-      : notes.length ? "" : `<div class="no-picks">No priced picks for this fixture.</div>`;
+    const picks = `${lane(pr.opt, "opt")}${lane(pr.safe, "safe")}`;
     return `<article class="mcard" data-open="${esc(m.key)}">
       <div class="mcard-top">${lgTag}<span>${esc(m.kickoffLabel)}</span>
         <span class="cd" data-ts="${m.ts}">${cdText(m.ts)}</span></div>
@@ -827,8 +825,8 @@
       : `<div class="pair-lane ${role}"><span class="role-tag ${role}">${label}</span>
           <div class="hp-why">${reason}</div></div>`;
     return `<div class="top3-hero">
-      ${lane(opt, 0, "opt", "OPTIMISTIC", "No data-backed pick meets the approximate odds threshold of &gt;1.8.")}
-      ${lane(safe, 1, "safe", "SAFE", "No separate safe pick is available from the stored data.")}
+      ${lane(opt, 0, "opt", "OPTIMISTIC", "No checked candidate meets the unfloored 1.80 minimum.")}
+      ${lane(safe, 1, "safe", "SAFE", "No separate candidate meets the 1.20 minimum.")}
     </div>`;
   }
 
@@ -889,12 +887,12 @@
   }
 
   function aiWhy(m) {
-    if (!m.top3.length) return "The feed has no stored games for this fixture yet.";
-    const p = m.top3[0];
+    const p = eligibleAnalysisPicks(m)[0];
+    if (!p) return "No priced recommendation meets the 1.20 minimum.";
     const bits = [];
     bits.push(`<b>${esc(lbl(p, m))}</b> is the strongest line at <b>${p.confidence}%</b>`);
     if (p.hits != null) bits.push(`— it landed in ${p.hits} of ${p.games} recent games`);
-    bits.push(`(optimistic ≥ ${p.optimisticOdds} for the 1.80+ price, safe ≥ ${p.safeOdds}).`);
+    bits.push(`(estimated odds ${appx(p.safeOdds)}).`);
     if (m.form?.home?.gfPer != null) {
       bits.push(`Last-10 scoring: ${esc(m.home.name)} ${m.form.home.gfPer} goals/game vs ${esc(m.away.name)} ${m.form.away.gfPer}.`);
     }
@@ -921,7 +919,7 @@
 
   function valueFinderHtml(m) {
     const top = new Set(m.top3.map((t) => t.type));
-    const others = finderPool(m).filter((p) => !top.has(p.type)).slice(0, 6);
+    const others = finderPool(m).filter((p) => !top.has(p.type) && pricedSafe(p)).slice(0, 6);
     if (!others.length) return "";
     return `<div class="ot-section">
       <h4>More value — every market the model prices</h4>
@@ -1091,7 +1089,8 @@
     const rec = e.hits != null ? `${e.hits}/${e.games}` : (e.record || "—");
     const pct = e.pct ?? (e.hits != null && e.games ? Math.round((e.hits / e.games) * 1000) / 10 : null);
     let cls, text;
-    if (conf >= 75) { cls = ""; text = `Strong model value — back it at ≥ ${e.safeOdds} odds`; }
+    if (!pricedSafe(e)) { cls = "pass"; text = "Not recommended — below the 1.20 estimated odds minimum or unpriced."; }
+    else if (conf >= 75) { cls = ""; text = `Strong model value — back it at ≥ ${e.safeOdds} odds`; }
     else if (conf >= 60) { cls = "watch"; text = `Playable at ≥ ${e.safeOdds} — only if your book matches it`; }
     else { cls = "pass"; text = "Pass for now — the model is not convinced"; }
     const ticks = (e.recent || []).length
@@ -1107,8 +1106,8 @@
       <div class="md-kv">
         <div><b>${conf}%</b><span>model confidence</span></div>
         <div><b>${rec}</b><span>hits${pct != null ? ` · ${pct}%` : ""}</span></div>
-        <div><b>${appx(rawOptOdds(e))}</b><span>optimistic odds (approx — only real at ≤~64% chance)</span></div>
-        <div><b>${appx(e.safeOdds)}</b><span>safe odds (approx — take at/above)</span></div>
+        <div><b>${optimisticEligible(e) ? appx(rawOptOdds(e)) : "—"}</b><span>optimistic odds (1.80 minimum)</span></div>
+        <div><b>${pricedSafe(e) ? appx(e.safeOdds) : "—"}</b><span>safe odds (approx — take at/above)</span></div>
       </div>
       ${ticks}
       <p class="md-why">The price is measured from this selection's own hit rate,
@@ -1226,13 +1225,12 @@
         return `<div class="track-card" data-open-track="${esc(t.matchKey)}"><div><b>${esc(t.matchLabel)}</b><div>${notes.map(esc).join("<br>") || "Tracked streak signal"}</div><small>No estimated odds</small></div><button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button></div>`;
       }
       const pr = match ? pairFor(match) : { opt: null, safe: null, optOdds: null };
-      const opt = pr.opt || t.pick;
-      const optOdds = pr.optOdds || rawOptOdds(opt);
-      const safeLine = pr.safe
-        ? `<div class="tc-line"><span class="role-tag safe">SAFE</span>
-            ${esc(lbl(pr.safe, match || t))} <b>${appx(pr.safe.safeOdds)}</b>${t.pick.type === pr.safe.type ? " ★" : ""}</div>`
-        : `<div class="tc-line"><span class="role-tag safe">SAFE</span>
-            ${esc(lbl(t.pick, match || t))} <b>${appx(t.pick.safeOdds)}</b> ★</div>`;
+      const opt = pr.opt || (optimisticEligible(t.pick) ? t.pick : null);
+      const safe = pr.safe || (pricedSafe(t.pick) && t.pick.type !== opt?.type ? t.pick : null);
+      const optOdds = opt ? rawOptOdds(opt) : null;
+      const safeLine = safe ? `<div class="tc-line"><span class="role-tag safe">SAFE</span>
+        ${esc(lbl(safe, match || t))} <b>${appx(safe.safeOdds)}</b></div>`
+        : `<div class="tc-line">No separate safe pick at 1.20 or higher.</div>`;
       return `
       <div class="track-card" data-open-track="${esc(t.matchKey)}">
         <div>
@@ -1240,13 +1238,11 @@
           <div class="tc-meta">${SPORT_ICON[t.sport] || ""} ${esc(t.league)} · ${esc(t.kickoffLabel || t.date)}</div>
           <div class="tc-pair">
             <div class="tc-line"><span class="role-tag opt">OPTIMISTIC</span>
-              ${esc(lbl(opt, match || t))} <b>${appx(optOdds)}</b>${t.pick.type === opt.type ? " ★" : ""}</div>
+              ${opt ? `${esc(lbl(opt, match || t))} <b>${appx(optOdds)}</b>` : "No checked pick at 1.80 or higher."}</div>
             ${safeLine}
           </div>
         </div>
         <div class="tc-right">
-          <div class="big">${appx(optOdds)}</div>
-          <div>optimistic · safe ${appx(pr.safe ? pr.safe.safeOdds : t.pick.safeOdds)}</div>
           <button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button>
         </div>
       </div>`;
@@ -1270,7 +1266,8 @@
     const items = reviewed?.items || localSuggestions(m);
     const best = items.slice().sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
     return `<div class="picks-head"><span>Top 3 suggestions</span></div>
-      ${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "Model" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : ""}</small></li>`).join("")}</ol>` : `<div class="no-picks">Not enough data for suggestions.</div>`}
+      ${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "Model" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : " · no odds estimate"}</small></li>`).join("")}</ol>` : `<div class="no-picks">Not enough data for suggestions.</div>`}
+      ${reviewed ? `<small class="sug-reason">${esc(contextCoverage(m))}</small>` : ""}
       ${best.some((p) => p.local) ? `<button type="button" class="chip home-rank-button" data-home-rank="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Reviewing…" : homeRankingTried.has(m.key) ? "Retry AI review" : "Review with AI"}</button>` : ""}`;
   }
 
@@ -1289,7 +1286,7 @@
     const busy = homeAnalysis.has(m.key);
     const noData = market === "first_half_corners" && m.sport === "football"
       ? "No first-half corner counts in the feed. Full-match corners do not support a first-half pick."
-      : "No reliable model pick for this market in this fixture.";
+      : "No qualifying pick for this market. Priced lines below 1.20 are excluded.";
     return `<div class="pair-lane"><small>${esc(marketName(market))}${item ? (item.local ? " · MODEL ONLY" : ` · AI REVIEW · ${esc(item.verdict)}`) : ""}</small>
       ${item ? `<div><b>${esc(item.pick)}</b>${item.odds ? ` ${appx(item.odds)}` : ""}</div><div class="sug-reason">${esc(item.reason)}</div>` : `<div class="sug-reason">${esc(noData)}</div>`}
       ${m.sport === "football" && model && (!fresh || item?.local) ? `<button class="chip" data-home-analyze="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Checking match context…" : fresh ? "Retry AI review" : "Review with AI"}</button>` : ""}</div>`;
@@ -1355,7 +1352,7 @@
         }
         for (const e of m.top3 || []) add(e);
       }
-      const best = candidates.sort((a,b) => b.confidence - a.confidence)[0];
+      const best = candidates.filter((p) => p.safeOdds == null || pricedSafe(p)).sort((a,b) => b.confidence - a.confidence)[0];
       if (!best) continue;
       items.push({ market, pick: best.label, local: true,
         verdict: best.confidence >= 75 ? "BACK" : best.confidence >= 60 ? "DOWNGRADE" : "AVOID",
@@ -1424,7 +1421,7 @@
           <h4>Top 3 suggested options</h4>
           ${rankedSuggestions(items || localSuggestions(m), loading)}
           <h4>AI suggestions by market</h4>
-          <div class="ot-note">Reviews use available match context and recent results. Unreviewed lines stay marked as model-only.</div>
+          <div class="ot-note">${loading ? "Checking context and AI providers…" : esc(contextCoverage(m))} Unreviewed lines stay marked as model-only.</div>
           ${loading
             ? `<div class="ai-thinking"><span class="spin"></span> Asking the models for per-market calls…</div>`
             : rows ? `<div class="sug-grid">${rows}</div>` : `<div class="ot-note">No market suggestions available yet.</div>`}
@@ -1694,6 +1691,13 @@
     return (ctxMem.get(m.key) || {}).ctx || null;
   }
 
+  function contextCoverage(m) {
+    const ctx = getContext(m);
+    const inputs = [ctx?.lineup?.length && "lineups", ctx?.recent && "projected lineups", ctx?.officials?.length && "officials",
+      ctx?.injuries?.length && "injury reports", ctx?.h2h?.length && "head-to-head", ctx?.weather && "weather"].filter(Boolean);
+    return inputs.length ? `Extra match context available: ${inputs.join(", ")}.` : "No extra match context was available for this review; historical evidence only.";
+  }
+
   function h2hSummary(ctx, m) {
     if (!ctx?.h2h?.length) return "";
     let w = 0, d = 0, l = 0;
@@ -1952,10 +1956,10 @@
   };
 
   function buildPrompt(m) {
-    const picks = (m.top3 && m.top3.length ? m.top3 : (m.pool || []).slice(0, 3));
+    const picks = eligibleAnalysisPicks(m);
     const lines = picks.map((p, i) =>
       `${i + 1}. ${lbl(p, m)} — ${p.confidence}%`
-      + `${p.hits != null ? ` (${p.hits}/${p.games} last games)` : ""}, optimistic ${p.optimisticOdds}, safe ${p.safeOdds}`);
+      + `${p.hits != null ? ` (${p.hits}/${p.games} last games)` : ""}, estimated odds ${appx(p.safeOdds)}`);
     const bits = [
       `Match: ${m.home.name} vs ${m.away.name} — ${m.league}, ${m.kickoffLabel} WAT.`,
     ];
@@ -2010,7 +2014,7 @@
       }
       ctxBlock = `\nLive context beyond the stats:\n${cb.join(" ")}\n`;
     }
-    return `You are a careful sports betting analyst. Copy exact pick labels, including named teams or Match scope, and keep total shots distinct from shots on target. Use the supplied context; if an item is unpublished, do not invent it or repeat missing fields as reasons. Use matchup and form evidence instead. `
+    return `You are a careful sports betting analyst. Copy exact pick labels, including named teams or Match scope, and keep total shots distinct from shots on target. Do not invent or quote odds beyond the supplied candidates, and do not suggest lines below 1.20. Use the supplied context; if an item is unpublished, do not invent it or repeat missing fields as reasons. Use matchup and form evidence instead. `
       + `${bits.join(" ")}\n`
       + `Model top picks from historical hit rates:\n${lines.join("\n")}\n`
       + ctxBlock
@@ -2062,10 +2066,11 @@
   }
 
   function localAnalysis(m) {
-    const p = (m.top3 || [])[0] || (m.pool || [])[0];
+    const picks = eligibleAnalysisPicks(m);
+    const p = picks[0];
     if (!p) {
       return { pick: "none", score: null, verdicts: null,
-        summary: "No stored history for this fixture yet — the model has nothing to price. Picks appear once a few games are on file." };
+        summary: "No priced recommendation meets the 1.20 minimum." };
     }
     const ctx = getContext(m);
     const ctxBits = [];
@@ -2079,14 +2084,14 @@
       ? ` Form: ${m.home.name} ${m.home.form || "—"}, ${m.away.name} ${m.away.form || "—"}.` : "";
     return {
       pick: lbl(p, m), score: null,
-      verdicts: (m.top3 || []).slice(0, 3).map((pp) => ({
+      verdicts: picks.map((pp) => ({
         pick: lbl(pp, m),
         verdict: pp.confidence >= 75 ? "BACK" : pp.confidence >= 60 ? "DOWNGRADE" : "AVOID",
         reason: `${pp.hits ?? "–"}/${pp.games ?? "–"} last games · model ${pp.confidence}% (local)`,
       })),
       summary: `Local analysis (AI providers unavailable): ${lbl(p, m)} leads at ${p.confidence}%`
         + `${p.hits != null ? ` — hit ${p.hits} of ${p.games} games` : ""}.`
-        + ` Optimistic ${p.optimisticOdds} · safe ${p.safeOdds} — only take it at or above the safe price.${formBit}${ctxBit}`,
+        + ` Estimated odds ${appx(p.safeOdds)}.${formBit}${ctxBit}`,
     };
   }
 
@@ -2099,7 +2104,7 @@
     return aiCache._m;
   }
 
-  function aiCacheKey(m) { return `scope-v3|${m.key}|${watDate()}`; }
+  function aiCacheKey(m) { return `odds-v4|${m.key}|${watDate()}`; }
 
   function aiCacheSave(key, val) {
     const c = aiCache();
