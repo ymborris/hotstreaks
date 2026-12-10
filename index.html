@@ -3,11 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d11" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <script>try { if (localStorage.getItem('hs_theme') === 'day') document.documentElement.dataset.theme = 'day'; } catch {}</script>
+  <script defer src="pwa.js?v=1"></script>
   <title>Hot Streaks — AI match outlook &amp; form dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=home-streak-filters" />
+  <link rel="stylesheet" href="app.css?v=day-and-install" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -599,8 +605,14 @@ tr:hover td { background: #171b24; }
           <p id="homeSub">AI match picks · kickoffs WAT</p>
         </div>
       </div>
-      <button class="icon-btn" id="aiSettingsBtn" title="AI settings" aria-label="AI settings">⚙</button>
+      <div class="home-head-actions"><button class="icon-btn" id="themeToggle" type="button" aria-label="Switch to day mode">☀</button>
+      <button class="icon-btn" id="aiSettingsBtn" title="AI settings" aria-label="AI settings">⚙</button></div>
     </header>
+    <aside id="installBanner" class="install-banner" aria-label="Install Hot Streaks" hidden>
+      <div><strong>Install Hot Streaks</strong><p id="installDetail" aria-live="polite">Open it from your home screen or app launcher.</p></div>
+      <button type="button" class="chip" id="installAction">How to install</button>
+      <button type="button" class="icon-btn" id="installClose" aria-label="Dismiss install notice">×</button>
+    </aside>
     <div class="chips home-sports" id="homeSports"></div>
     <div class="home-filters">
       <input class="search" id="homeSearch" type="search" placeholder="Search team or league…" autocomplete="off" />

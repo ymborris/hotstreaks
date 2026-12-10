@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs><linearGradient id="brand" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#ff782e"/><stop offset="1" stop-color="#ed3d06"/></linearGradient></defs>
+  <path fill="url(#brand)" d="M0 0h512v512H0z"/>
+  <path fill="#fff" d="M118 180h32v59h53v-59h32v152h-32v-63h-53v63h-32zm146 106c13 14 32 22 53 22 19 0 31-7 31-19 0-10-7-15-35-21-32-7-52-18-52-45 0-28 24-46 58-46 25 0 46 7 62 21l-17 24c-14-11-29-17-45-17-17 0-26 6-26 16 0 11 11 15 36 21 36 8 51 22 51 46 0 30-25 47-63 47-31 0-56-10-73-28z"/>
+</svg>
