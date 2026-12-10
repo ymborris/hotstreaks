@@ -269,19 +269,72 @@
     corners: { match: [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], team: [2.5, 3.5, 4.5, 5.5, 6.5, 7.5] },
     first_half_goals: { match: [0.5, 1.5, 2.5] }, btts: {},
   };
+  const SPORT_MARKETS = {
+    basketball: { basketball_points: "Points", basketball_rebounds: "Rebounds", basketball_assists: "Assists", basketball_turnovers: "Forced turnovers", basketball_result: "Match winner" },
+    amfootball: { amfootball_points: "Points", amfootball_passing: "Passing yards", amfootball_yards: "Total yards", amfootball_turnovers: "Takeaways", amfootball_spread: "Spread", amfootball_result: "Match winner" },
+    icehockey: { icehockey_goals: "Hockey goals", icehockey_result: "Match winner" },
+    baseball: { baseball_runs: "Runs", baseball_result: "Match winner" },
+    tennis: { tennis_sets: "Straight sets", tennis_result: "Match winner" },
+  };
+  const marketName = (id) => ANALYSIS_MARKETS[id] || Object.values(SPORT_MARKETS).find((v) => v[id])?.[id] || "";
+  const marketSport = (id) => ANALYSIS_MARKETS[id] ? "football" : Object.keys(SPORT_MARKETS).find((sport) => SPORT_MARKETS[sport][id]);
+  const scoreUnits = { basketball: "points", amfootball: "points", icehockey: "goals", baseball: "runs" };
+  function sportLine(m, p) {
+    const unit = scoreUnits[m.sport];
+    const t = p.type;
+    const stat = { reb40: "rebounds", ast25: "assists", takeaways15: "turnovers", takeaways2: "turnovers", pass300: "passing", total_yards450: "yards" }[t];
+    let name, scope = p.side, direction, threshold, pick;
+    const total = /^total_([ou])/.exec(t);
+    const team = /^team_(\d+)$/.exec(t);
+    if (unit && (total || team)) {
+      const line = /(?:Over|Under) ([\d.]+)/i.exec(p.label);
+      threshold = total ? +line?.[1] : +team[1] - 0.5;
+      if (!Number.isFinite(threshold)) return null;
+      scope = total ? "match" : p.side;
+      direction = total?.[1] === "u" ? "under" : "over";
+      name = m.sport === "icehockey" ? "goals" : unit;
+      pick = `${scope === "match" ? "Match" : p.team} total ${unit} — ${direction} ${threshold}`;
+    } else if (stat) {
+      name = stat; direction = "over";
+      threshold = +/\d+/.exec(t)[0] - 0.5;
+      pick = `${p.team} — ${p.label.replace(/^Team /i, "")}`;
+    } else if (t === "straight_sets") {
+      name = "sets"; pick = `${p.team} to win in straight sets`;
+    } else if (t === "covers" || t === "no_cover") {
+      name = "spread"; pick = `${p.team} — ${t === "covers" ? "to cover the spread" : "not to cover the spread"}`;
+    } else if (/^(?:(?:home|away)_)?wins$/.test(t)) {
+      name = "result"; pick = `${p.team} to win`;
+    } else return null;
+    return { ...p, market: `${m.sport}_${name}`, scope, direction, threshold, pick };
+  }
+  function sportCandidates(m, market) {
+    return (m.pool || []).map((p) => sportLine(m, p)).filter((p) => p?.market === market && p.confidence > 0);
+  }
+  function sportSuggestion(m, market, filter) {
+    const picks = sportCandidates(m, market).filter((p) => (!filter.scope || p.scope === filter.scope) &&
+      (!filter.line || p.threshold === +filter.line) && (!filter.direction || p.direction === filter.direction));
+    const p = picks.sort((a,b) => b.confidence - a.confidence)[0];
+    return p ? { market, pick: p.pick, local: true, pct: p.confidence, odds: p.safeOdds,
+      reason: `${p.hits}/${p.games} sampled matches · model ${p.confidence}%` } : null;
+  }
+
   const lineFilter = { line: "", direction: "", scope: "" };
   function resetLineFilter() { Object.assign(lineFilter, { line: "", direction: "", scope: "" }); }
   function renderLineFilters() {
     const config = lineOptions[hf.type];
+    const sportMarket = marketSport(hf.type) && marketSport(hf.type) !== "football";
+    const pool = sportMarket ? homeScope().flatMap((m) => sportCandidates(m, hf.type)) : [];
+    const scoped = pool.filter((p) => !lineFilter.scope || p.scope === lineFilter.scope);
+    const levels = [...new Set(scoped.map((p) => p.threshold).filter(Number.isFinite))].sort((a,b) => a-b);
     const options = {
-      line: (config?.[lineFilter.scope ? "team" : "match"] || []).map((n) => [n, n]),
+      line: (sportMarket ? levels : (config?.[lineFilter.scope ? "team" : "match"] || [])).map((n) => [n, n]),
       direction: hf.type === "btts" ? [["yes", "Yes"], ["no", "No"]] : [["over", "Over"], ["under", "Under"]],
-      scope: [["home", "Home team"], ["away", "Away team"]],
+      scope: [["match", "Match total"], ["home", "Home team / player"], ["away", "Away team / player"]].filter(([key]) => sportMarket ? pool.some((p) => p.scope === key) : key !== "match"),
     };
     for (const key of Object.keys(options)) {
-      $(`home-${key}-field`).hidden = !config || (key === "line" && !options.line.length) || (key === "scope" && !config.team);
+      $(`home-${key}-field`).hidden = sportMarket ? (key === "scope" ? !options.scope.length : !levels.length) : !config || (key === "line" && !options.line.length) || (key === "scope" && !config.team);
       const el = $(`home-${key}`);
-      el.innerHTML = `<option value="">${key === "line" ? "Any line" : key === "scope" ? "Match total" : "Either"}</option>` +
+      el.innerHTML = `<option value="">${key === "line" ? "Any line" : key === "scope" ? (sportMarket ? "Any scope" : "Match total") : "Either"}</option>` +
         options[key].map(([v, label]) => `<option value="${v}">${label}</option>`).join("");
       el.value = lineFilter[key];
     }
@@ -320,7 +373,8 @@
     const fields = {
       league: cards.map((c) => [c.league, c.league]),
       market: runs.map((r) => [r.market, r.market]),
-      type: Object.entries(ANALYSIS_MARKETS),
+      type: Object.entries(homeSport === "all" ? Object.assign({}, ANALYSIS_MARKETS, ...Object.values(SPORT_MARKETS))
+        : homeSport === "football" ? ANALYSIS_MARKETS : SPORT_MARKETS[homeSport] || {}),
     };
     for (const [key, entries] of Object.entries(fields)) {
       const choices = new Map(entries.filter(([id]) => id));
@@ -577,7 +631,7 @@
         <div class="tm away"><b>${esc(m.away.name)}</b><div class="form-dots">${formDots(m.away.form, true)}</div></div>
       </div>
       <div class="picks">
-        <div class="picks-head"><span>${hf.type ? esc(ANALYSIS_MARKETS[hf.type]) : "AI top picks"}</span>
+        <div class="picks-head"><span>${hf.type ? esc(marketName(hf.type)) : "AI top picks"}</span>
           ${hf.type ? "" : `<span class="legend">approx odds (&gt;) · optimistic first</span>`}</div>
         ${picks}
         ${(hf.type ? [] : notes).map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
@@ -597,8 +651,10 @@
     clearTimeout(homeKickoffTimer);
     const now = Date.now() / 1000;
     refreshHomeOptions();
+    renderLineFilters();
     const scope = homeScope();
     let cards = scope.filter((c) => matchesHomeStatus(c, now, hf.status));
+    if (hf.type) cards = cards.filter((c) => c.sport === marketSport(hf.type));
     const runFilter = hf.market || hf.polarity || hf.min;
     if (hf.league) cards = cards.filter((c) => c.league === hf.league);
     if (runFilter) cards = cards.filter((c) => matchingRuns(c).length);
@@ -607,14 +663,15 @@
       const end = now + (+hf.when) * 3600;
       cards = cards.filter((c) => (c.ts || 0) <= end);
     }
-    if (hf.picks) cards = cards.filter((c) => (c.top3 || []).length > 0);
+    if (hf.picks) cards = cards.filter((c) => hf.type ? Boolean(homeCandidate(c)) : (c.top3 || []).length > 0);
     if (hf.q) {
       cards = cards.filter((c) =>
         `${c.home.name} ${c.away.name} ${c.league}`.toLowerCase().includes(hf.q));
     }
     if (hf.sort === "likely") {
-      const top = (c) => Math.max(0, ...(c.top3 || []).map((p) => p.confidence || 0));
-      cards.sort((a, b) => top(b) - top(a) || a.ts - b.ts);
+      const scores = new Map(cards.map((c) => [c, hf.type ? (homeCandidate(c)?.pct ?? -1)
+        : Math.max(-1, ...(c.top3 || []).map((p) => p.confidence || 0))]));
+      cards.sort((a, b) => scores.get(b) - scores.get(a) || a.ts - b.ts);
     } else if (hf.sort === "length" || hf.sort === "runs") {
       const score = (c) => hf.sort === "length" ? Math.max(0, ...matchingRuns(c).map((r) => r.length)) : matchingRuns(c).length;
       cards.sort((a,b) => score(b) - score(a) || a.ts - b.ts);
@@ -641,11 +698,13 @@
       const fr = $("feedRetry");
       if (fr) fr.onclick = retryFeed;
     } else if (hf.view === "table") {
-      feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(ANALYSIS_MARKETS[hf.type] || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
+      feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(marketName(hf.type) || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
         const { opt, safe, optOdds } = pairFor(c);
         const lines = [opt && `Optimistic: ${lbl(opt, c)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe, c)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
         return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${hf.type ? homeMarketPanel(c) : lines.map(esc).join("<br>") || "—"}</td></tr>`;
       }).join("")}</tbody></table></div>`;
+    } else if (hf.sort !== "kickoff") {
+      feed.innerHTML = cards.map(matchCard).join("");
     } else {
       const byDay = new Map();
       for (const c of cards) {
@@ -660,7 +719,7 @@
       }
       feed.innerHTML = html;
     }
-    const withPicks = cards.filter((c) => c.top3.length).length;
+    const withPicks = cards.filter((c) => hf.type ? Boolean(homeCandidate(c)) : c.top3.length).length;
     const gen = footballFeed.generatedAt ? new Date(footballFeed.generatedAt) : null;
     const genTxt = gen && !isNaN(gen)
       ? `updated ${gen.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" })} ${gen.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })}`
@@ -1168,6 +1227,7 @@
   const homeAnalysis = new Set();
 
   function homeCandidate(m) {
+    if (m.sport !== "football") return sportSuggestion(m, hf.type, lineFilter);
     return lineOptions[hf.type] ? detailedSuggestion(m, hf.type, lineFilter)
       : localSuggestions(m).find((s) => s.market === hf.type);
   }
@@ -1182,9 +1242,9 @@
     const noData = market === "first_half_corners" && m.sport === "football"
       ? "No first-half corner counts in the feed. Full-match corners do not support a first-half pick."
       : "No reliable model pick for this market in this fixture.";
-    return `<div class="pair-lane"><small>${esc(ANALYSIS_MARKETS[market])}${item ? (item.local ? " · MODEL ONLY" : ` · AI REVIEW · ${esc(item.verdict)}`) : ""}</small>
+    return `<div class="pair-lane"><small>${esc(marketName(market))}${item ? (item.local ? " · MODEL ONLY" : ` · AI REVIEW · ${esc(item.verdict)}`) : ""}</small>
       ${item ? `<div><b>${esc(item.pick)}</b>${item.odds ? ` ${appx(item.odds)}` : ""}</div><div class="sug-reason">${esc(item.reason)}</div>` : `<div class="sug-reason">${esc(noData)}</div>`}
-      ${model && (!fresh || item?.local) ? `<button class="chip" data-home-analyze="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Checking match context…" : fresh ? "Retry AI review" : "Review with AI"}</button>` : ""}</div>`;
+      ${m.sport === "football" && model && (!fresh || item?.local) ? `<button class="chip" data-home-analyze="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Checking match context…" : fresh ? "Retry AI review" : "Review with AI"}</button>` : ""}</div>`;
   }
 
   function buildSugPrompt(m, lines) {
@@ -2168,7 +2228,11 @@
     $("homeSports").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-hs]");
       if (!b) return;
+      if (homeSport === b.dataset.hs) return;
       homeSport = b.dataset.hs;
+      Object.assign(hf, { type: "", market: "", league: "" });
+      resetLineFilter();
+      renderLineFilters();
       renderSportChips();
       renderHome();
     });
