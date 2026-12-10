@@ -602,6 +602,11 @@ tr:hover td { background: #171b24; }
       <button class="icon-btn" id="aiSettingsBtn" title="AI settings" aria-label="AI settings">⚙</button>
     </header>
     <div class="chips home-sports" id="homeSports"></div>
+    <div class="home-filters">
+      <input class="search" id="homeSearch" type="search" placeholder="Search team or league…" autocomplete="off" />
+      <div class="seg" id="homeSort"></div>
+    </div>
+    <div class="chips home-when" id="homeWhen"></div>
     <div id="homeFeed" class="home-feed"><div class="empty">Loading matches…</div></div>
   </section>
 
@@ -614,9 +619,11 @@ tr:hover td { background: #171b24; }
     <header class="outlook-head" id="outlookHead"></header>
     <nav class="tabs outlook-tabs" id="outlookTabs">
       <button data-ot="ai" class="active">AI outlook</button>
+      <button data-ot="sug">AI suggestions</button>
       <button data-ot="data">Match data</button>
     </nav>
     <div class="ot-panel on" id="ot-ai"></div>
+    <div class="ot-panel" id="ot-aisug"></div>
     <div class="ot-panel" id="ot-data"></div>
   </section>
 
@@ -976,7 +983,7 @@ function filtered() {
       if (hrs < -0.5 || hrs > state.window) return false;
     }
     if (q) {
-      const blob = `${s.team} ${pretty(s.team)} ${s.league} ${s.typeLabel} ${s.market || ""} ${nxt ? nxt.headline : ""} ${nxt ? pretty(nxt.opponent) : ""} ${nxt ? pretty(nxt.homeTeam) : ""} ${nxt ? pretty(nxt.awayTeam) : ""}`;
+      const blob = `${s.team} ${pretty(s.team)} ${s.league} ${s.typeLabel} ${s.plainLabel || ""} ${s.market || ""} ${nxt ? nxt.headline : ""} ${nxt ? pretty(nxt.opponent) : ""} ${nxt ? pretty(nxt.homeTeam) : ""} ${nxt ? pretty(nxt.awayTeam) : ""}`;
       if (!nz(blob).includes(q)) return false;
     }
     return true;
@@ -1002,7 +1009,7 @@ function filteredStats() {
     }
     const q = nz(state.q.trim());
     if (q) {
-      const blob = `${s.team} ${pretty(s.team)} ${s.league} ${s.typeLabel} ${s.market || ""} `
+      const blob = `${s.team} ${pretty(s.team)} ${s.league} ${s.typeLabel} ${s.plainLabel || ""} ${s.market || ""} `
         + `${nxt ? nxt.headline : ""} ${nxt ? pretty(nxt.opponent) : ""}`;
       if (!nz(blob).includes(q)) return false;
     }
@@ -1029,11 +1036,11 @@ function renderStatsTable(rows) {
         .map((r) => `<span class="${r.hit ? "h" : "m"}">${r.hit ? "✓" : "✗"}</span>`)
         .join("");
       const conf = (typeof s.confidence === "number")
-        ? `${s.confidence.toFixed(0)}%` + (s.fairOdds ? ` · ${s.fairOdds}` : "") : "—";
+        ? `${s.confidence.toFixed(0)}%` + (s.fairOdds && s.fairOdds <= 20 ? ` · >${s.fairOdds}` : "") : "—";
       return `<tr>
         <td class="num">${s.hits}<span style="color:var(--muted)">/${s.games}</span></td>
         <td><div class="team-cell">${crestHtml(s.badge, s.teamShort)}<div><b>${esc(pretty(s.team))}</b>${starHtml(s.alsoStreak, "Also on a live streak — both criteria", true)}<div style="color:var(--muted);font-size:11px">${esc(s.market || "")} · ${esc(s.league)}${s.country ? " · " + esc(s.country) : ""}</div></div></div></td>
-        <td>${esc(s.typeLabel)}</td>
+        <td>${esc(s.plainLabel || s.typeLabel)}</td>
         <td class="recent-ticks">${ticks || "—"}</td>
         <td>${s.streak ? s.streak : "—"}</td>
         <td>${conf}</td>
@@ -1142,6 +1149,42 @@ function sortRuns(rows) {
   return out;
 }
 
+// plain-language, side-aware selection labels: "Straight away losses" tells a
+// punter nothing — say the actionable thing with the context in brackets,
+// e.g. "Home to win (away has 3 losses in a row)". Sides are anchored to the
+// streak team's NEXT fixture so the phrasing is never directionally wrong.
+function plainStreakLabel(s) {
+  const n = s.length || 0;
+  const t = s.type || "";
+  const team = s.team || "the team";
+  const side = s.next ? (s.next.home ? "home" : "away") : null; // streak team's next side
+  const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  if (t === "away_losses") {
+    return side === "away" ? `Home to win (away has ${n} losses in a row)`
+      : `Fade ${team} (${n} straight away losses)`;
+  }
+  if (t === "home_losses") {
+    return side === "home" ? `Away to win (home has ${n} losses in a row)`
+      : `Fade ${team} (${n} straight home losses)`;
+  }
+  if (t === "losses") {
+    return side ? `${cap(side === "home" ? "away" : "home")} to win (${team} has ${n} losses in a row)`
+      : `Fade ${team} (${n} straight losses)`;
+  }
+  if (t === "away_wins") {
+    return side === "away" ? `Away to win (away has ${n} wins in a row)` : `Back ${team} (${n} straight away wins)`;
+  }
+  if (t === "home_wins") {
+    return side === "home" ? `Home to win (home has ${n} wins in a row)` : `Back ${team} (${n} straight home wins)`;
+  }
+  if (t === "wins") return `Back ${team} (${n} straight wins)`;
+  if (t === "winless") return `Opponent to win (${team} winless in ${n})`;
+  if (t === "unbeaten") return `Back ${team} (${n} unbeaten)`;
+  if (t === "away_unbeaten") return `Back ${team} (${n} games unbeaten away)`;
+  if (t === "home_unbeaten") return `Back ${team} (${n} games unbeaten at home)`;
+  return s.typeLabel;
+}
+
 function applyStars(data) {
   // "both criteria" = the same team + competition + type is in the streaks list
   // and in the 8-of-10 consistency list. Worked out here so the payload stays lean.
@@ -1155,6 +1198,7 @@ function applyStars(data) {
   // never show the word "covers" (Handicap +1.5 reads the same, clearly)
   for (const s of [...(data.streaks || []), ...(data.stats || [])]) {
     if (typeof s.typeLabel === "string") s.typeLabel = s.typeLabel.replace(/^Covers /, "Handicap ");
+    s.plainLabel = plainStreakLabel(s);
   }
   return data;
 }
@@ -1252,7 +1296,7 @@ function renderStatCard(s) {
       <div class="len stats"><b>${s.hits}<span>/${s.games}</span></b><span>last ${s.games} games</span></div>
     </div>
     <div class="type-row">
-      <div class="label">${esc(s.typeLabel)}</div>
+      <div class="label">${esc(s.plainLabel || s.typeLabel)}</div>
       <div class="form">${formHtml(s.form)}</div>
     </div>
     <div class="hitbar">
@@ -1290,7 +1334,7 @@ function renderCard(s) {
       <div class="len">${s.length}</div>
     </div>
     <div class="type-row">
-      <div class="label">${esc(s.typeLabel)}</div>
+      <div class="label">${esc(s.plainLabel || s.typeLabel)}</div>
       <div class="form">${formHtml(s.form)}</div>
     </div>
     <div class="hero">
@@ -1310,7 +1354,7 @@ function renderTable(rows) {
       return `<tr>
         <td class="num">${s.length}</td>
         <td><div class="team-cell">${crestHtml(s.badge, s.teamShort)}<div><b>${esc(pretty(s.team))}</b>${starHtml(s.alsoStats, "Also 8+ of its last 10 games — see the Consistency tab", true)}<div style="color:var(--muted);font-size:11px">${esc(s.market || "")} · ${esc(s.league)}</div></div></div></td>
-        <td>${esc(s.typeLabel)}</td>
+        <td>${esc(s.plainLabel || s.typeLabel)}</td>
         <td class="form">${formHtml(s.form)}</td>
         <td>${esc(n.headline)}</td>
         <td>${esc(s.next?.kickoffLabel || "—")}${s.next?.today ? " · TODAY" : ""}</td>
@@ -1491,12 +1535,12 @@ function selRow(r, rank) {
     <div class="rk">${rank === null || rank === undefined ? "" : rank}</div>
     <div>
       <h5>${esc(r.team)} <span class="market-tag">${esc(r.market || "")}</span></h5>
-      <div class="meta">${esc(r.typeLabel)} · run of <b>${r.run}</b> · ${esc(r.league)}
+      <div class="meta">${esc(r.plainLabel || r.typeLabel)} · run of <b>${r.run}</b> · ${esc(r.league)}
         · ${esc(r.headline || "")} ${r.date ? "· " + esc(kickoffText(r.ts)) : ""}</div>
     </div>
     <div class="right">
       <div class="big">${r.confidence}%</div>
-      <div class="small">odds ${r.estOdds} · break-even ${r.fairOdds}<br>${esc(r.record || "")} hit</div>
+      <div class="small">odds &gt;${r.estOdds} · break-even &gt;${r.fairOdds}<br>${esc(r.record || "")} hit</div>
     </div>
   </article>`;
 }
@@ -1539,8 +1583,8 @@ function renderCrossSportTickets(payload) {
         <td>${esc(l.team)} — ${esc(l.typeLabel)}
           <div style="color:var(--muted);font-size:11px">run of ${l.run} · ${esc(l.form || "")}</div></td>
         <td>${l.confidence}%</td>
-        <td class="odds">${l.odds}</td>
-        <td class="be">${l.fairOdds}</td>
+        <td class="odds">&gt;${l.odds}</td>
+        <td class="be">&gt;${l.fairOdds}</td>
       </tr>`).join("");
     const legCount = f.legs || t.legs.length;
     const minLegs = t.minLegs || 15;
@@ -1584,8 +1628,8 @@ function renderAccas(tickets, analysis) {
         <td>${esc(l.headline)}<div style="color:var(--muted);font-size:11px">${esc(l.league)}</div></td>
         <td>${esc(l.typeLabel)}<div style="color:var(--muted);font-size:11px">run of ${l.run} · ${esc(l.form || "")}</div></td>
         <td>${l.confidence}%</td>
-        <td class="odds">${l.odds}</td>
-        <td class="be">${l.fairOdds}</td>
+        <td class="odds">&gt;${l.odds}</td>
+        <td class="be">&gt;${l.fairOdds}</td>
       </tr>`).join("");
     return `<section class="ticket">
       <h4>${esc(t.name)}</h4>
