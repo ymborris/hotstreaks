@@ -308,11 +308,12 @@ def top3_picks(rows_h: list[dict], rows_a: list[dict], baselines: dict,
     return picks
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Hot Streaks AI match feed")
-    ap.add_argument("--days", type=int, default=7, help="fixture horizon in days")
-    args = ap.parse_args()
-
+def build_feed(days: int) -> int:
+    """Build data/matches.json. Called by the CLI and by hotstreaks.py at the
+    end of every pipeline run (the workflow's own step cannot be added from
+    every environment — see README). Never raises on a dead source: if ESPN
+    returns nothing while a good feed is already on disk, the old file stays.
+    """
     have = HS.load_history()
     log(f"history on file: {len(have)} matches")
     teams = HS.build_rows(have)
@@ -330,10 +331,20 @@ def main() -> int:
     except Exception:
         pass
 
-    fixtures = espn_fixtures(args.days)
-    log(f"ESPN fixtures: {len(fixtures)} matches in the next {args.days} days")
+    fixtures = espn_fixtures(days)
+    log(f"ESPN fixtures: {len(fixtures)} matches in the next {days} days")
     if not fixtures:
-        log("WARNING: no fixtures — ESPN unreachable or no tracked leagues playing")
+        # 67 leagues over a week always have games — an empty result means the
+        # source was unreachable. Never clobber a working feed with that.
+        try:
+            old = json.load(open(OUT))
+            if (old.get("matchCount") or 0) > 0:
+                log(f"WARNING: ESPN unreachable — keeping the existing feed "
+                    f"({old['matchCount']} matches, built {old.get('generatedAt')})")
+                return 0
+        except Exception:
+            pass
+        log("WARNING: no fixtures — ESPN unreachable and no previous feed on disk")
 
     matches: list[dict] = []
     for fx in fixtures:
@@ -362,7 +373,7 @@ def main() -> int:
     payload = {
         "generatedAt": datetime.now(WAT).isoformat(timespec="seconds"),
         "source": "ESPN fixtures + Hotstreaks history (FotMob archive)",
-        "horizonDays": args.days,
+        "horizonDays": days,
         "matchCount": len(matches),
         "withHistory": sum(1 for m in matches if m["hasHistory"]),
         "matches": matches,
@@ -376,6 +387,13 @@ def main() -> int:
         json.dump(payload, fh, ensure_ascii=False, separators=(",", ":"))
     log(f"wrote {OUT}: {len(matches)} matches, {payload['withHistory']} with history")
     return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Hot Streaks AI match feed")
+    ap.add_argument("--days", type=int, default=7, help="fixture horizon in days")
+    args = ap.parse_args()
+    return build_feed(args.days)
 
 
 if __name__ == "__main__":

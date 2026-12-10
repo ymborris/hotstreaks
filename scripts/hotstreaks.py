@@ -1891,6 +1891,21 @@ def main() -> int:
     os.replace(tmp, OUT_JSON)
     log(f"wrote {OUT_JSON}: {len(streaks)} runs · {teams_count} teams · "
         f"{len(have)} matches · as of {as_of}")
+
+    # The Home feed (data/matches.json) rides along with this run: matches.py
+    # reads the streaks.json just written plus the archive, so it belongs here
+    # rather than in a workflow step (the workflow file cannot be edited from
+    # every GitHub connection — see README). A feed failure must never fail
+    # the streak run, and a pure recompute touches no network, so it is
+    # skipped in rebuild mode.
+    if args.mode != "rebuild":
+        try:
+            import matches as FEED
+            FEED.build_feed(days=7)
+        except Exception as e:
+            log(f"  match feed failed ({type(e).__name__}: {e}) — "
+                f"data/matches.json left as it was")
+
     log(f"finished in {time.time() - t0:.0f}s ({added} new match records)")
     return 0
 
