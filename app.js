@@ -712,7 +712,7 @@
         out or a provider is down. Keyless providers work out of the box; paste optional
         keys to add more. If every provider fails, a local analysis from the stored model
         data is shown — the panel never comes up empty.</p>
-      <label>Google AI Studio (Gemini) key<input id="keyGemini" type="password" placeholder="AIza…" autocomplete="off" value="${esc(k.gemini || "")}"></label>
+      <label>Google AI Studio (Gemini) key — <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">get a free key ↗</a><input id="keyGemini" type="password" placeholder="AIza…" autocomplete="off" value="${esc(k.gemini || "")}"></label>
       <label>Groq key<input id="keyGroq" type="password" placeholder="gsk_…" autocomplete="off" value="${esc(k.groq || "")}"></label>
       <label>OpenRouter key<input id="keyOpenRouter" type="password" placeholder="sk-or-…" autocomplete="off" value="${esc(k.openrouter || "")}"></label>
       <div class="sheet-actions">
@@ -748,6 +748,19 @@
         : ["on", "active"];
       return `<div class="prov-row"><b>${esc(p.name)}</b><span class="st ${st[0]}">${st[1]}</span></div>`;
     });
+    // keyed providers the user hasn't connected yet stay VISIBLE with their
+    // free-key link — nothing (Gemini!) should be silently absent from here
+    const k = AI.keys();
+    const optional = [
+      { has: k.gemini, name: "Google Gemini", url: "https://aistudio.google.com/apikey" },
+      { has: k.groq, name: "Groq", url: "https://console.groq.com/keys" },
+      { has: k.openrouter, name: "OpenRouter", url: "https://openrouter.ai/keys" },
+    ];
+    for (const o of optional) {
+      if (o.has) continue;
+      rows.push(`<div class="prov-row"><b>${esc(o.name)}</b>`
+        + `<a class="st off" href="${o.url}" target="_blank" rel="noopener">add free key ↗</a></div>`);
+    }
     rows.push(`<div class="prov-row"><b>Local fallback</b><span class="st on">always available</span></div>`);
     el.innerHTML = rows.join("");
   }
