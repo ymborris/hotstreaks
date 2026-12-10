@@ -1555,7 +1555,16 @@ def main() -> int:
                     "runs": sum(1 for st in streaks if st["league"] == label_of),
                     "lastGame": lg_last, "nextGame": lg_next,
                 })
+            fixtures = {}
+            fixture_day = datetime.now(WAT).date().isoformat()
+            for schedule in up.values():
+                for game in schedule:
+                    key = (game.get("iso"), game.get("home"), game.get("away"))
+                    if key in fixtures or not all(key):
+                        continue
+                    fixtures[key] = next_game([game], game["home"], fixture_day)
             sports_out[sport] = {
+                "fixtures": sorted((f for f in fixtures.values() if f), key=lambda f: f["ts"]),
                 "key": sport, "label": label,
                 "league": " · ".join(lgs) if lgs else league_label,
                 "leaguesList": lgs,

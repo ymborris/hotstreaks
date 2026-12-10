@@ -115,6 +115,10 @@ def espn_fixtures(days: int) -> list[dict]:
             except ValueError:
                 continue
             local = when.astimezone(WAT)
+            comp = (e["event"].get("competitions") or [{}])[0]
+            venue = comp.get("venue") or {}
+            officials = [{"name": o.get("displayName") or o.get("fullName") or o.get("name"), "role": o.get("role") or ""}
+                         for o in comp.get("officials") or []]
             out.append({
                 "id": fid,
                 "league": f["lg"],
@@ -124,9 +128,11 @@ def espn_fixtures(days: int) -> list[dict]:
                 "date": f["date"],
                 "kickoffLabel": f"{local.strftime('%a %d %b')} · {local.strftime('%H:%M')}",
                 "today": f["date"] == today.strftime("%Y-%m-%d"),
-                "home": {"name": f["h"]["name"], "short": f["h"]["short"]},
-                "away": {"name": f["a"]["name"], "short": f["a"]["short"]},
+                "home": {"name": f["h"]["name"], "short": f["h"]["short"], "espnId": f["h"].get("espnId")},
+                "away": {"name": f["a"]["name"], "short": f["a"]["short"], "espnId": f["a"].get("espnId")},
                 "venue": f.get("venue") or "",
+                "venueCity": (venue.get("address") or {}).get("city"),
+                "officials": [o for o in officials if o["name"]],
             })
     out.sort(key=lambda m: m["ts"])
     return out
