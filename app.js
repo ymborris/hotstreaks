@@ -407,7 +407,7 @@
     const cached = aiCache().get(aiCacheKey(m));
     const ctxP = m.sport === "football" ? loadContext(m) : Promise.resolve(null);
     ctxP.then((c) => { if (current && current.key === m.key) renderContext(c); });
-    Promise.race([ctxP, new Promise((r) => setTimeout(() => r(null), 4000))])
+    Promise.race([ctxP, new Promise((r) => setTimeout(() => r(null), 6500))])
       .then(() => {
         if (!current || current.key !== m.key) return;
         if (cached) renderAIResult(cached, true);
@@ -802,6 +802,7 @@
         ctx.h2h.push({ date: String(g.date || "").slice(0, 10), hn, an, hs: +hs, as: +as });
       }
     }
+    ctx.teamIds = teamIdsFrom(j);
     return ctx;
   }
 
@@ -825,6 +826,109 @@
     };
   }
 
+  // ---- projected lineups: official XIs publish ~30 min before kickoff, so
+  // for anything earlier the honest projection is how the team actually
+  // lined up in its last N matches (formation + habitual starters).
+  const formCache = new Map(); // finished event id -> summary (immutable after FT)
+
+  async function fetchSummaryEvent(key, id) {
+    if (formCache.has(id)) return formCache.get(id);
+    const d = await fetchJSON(
+      `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${key}/summary?event=${id}`);
+    if (d) formCache.set(id, d);
+    return d;
+  }
+
+  function teamIdsFrom(sum) {
+    const comp = (sum?.header?.competitions || [])[0];
+    const out = { home: null, away: null };
+    for (const c of comp?.competitors || []) {
+      if (!c?.team?.id) continue;
+      if (c.homeAway === "home") out.home = String(c.team.id);
+      else if (c.homeAway === "away") out.away = String(c.team.id);
+    }
+    if (!out.home || !out.away) {
+      const two = (comp?.competitors || []).filter((c) => c?.team?.id).slice(0, 2);
+      if (two.length === 2) { out.home = String(two[0].team.id); out.away = String(two[1].team.id); }
+    }
+    return out;
+  }
+
+  async function recentGames(key, teamId, excludeId, n = 5) {
+    const season = new Date().getFullYear();
+    let s = await fetchJSON(
+      `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${key}/teams/${teamId}/schedule?season=${season}`);
+    if (!s) {
+      s = await fetchJSON(
+        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${key}/teams/${teamId}/schedule`);
+    }
+    if (!s) return [];
+    const evs = (s.events || []).filter((e) => {
+      const st = e?.status?.type;
+      const done = st?.state === "post" || st?.completed === true;
+      return e?.id && String(e.id) !== String(excludeId) && done;
+    });
+    evs.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+    const games = await Promise.all(evs.slice(0, n).map(async (e) => {
+      const sum = await fetchSummaryEvent(key, e.id);
+      if (!sum) return null;
+      const box = sum.boxscore || {};
+      const lineup = (box.startingLineups || []).find(
+        (l) => String(l?.team?.id) === String(teamId));
+      const raw = Array.isArray(lineup?.starters) ? lineup.starters
+        : Array.isArray(lineup) ? lineup : [];
+      const starters = raw
+        .map((x) => x?.athlete?.displayName || x?.displayName || "")
+        .filter(Boolean);
+      let formation = null;
+      const bt = (box.teams || []).find((t) => String(t?.team?.id) === String(teamId));
+      const f = bt?.formation;
+      if (typeof f === "string" && f) formation = f;
+      else if (f && typeof f === "object") formation = f.name || f.formation || null;
+      const comp = (sum.header?.competitions || [])[0] || {};
+      const me = (comp.competitors || []).find(
+        (c) => String(c?.team?.id) === String(teamId));
+      const opp = (comp.competitors || []).find(
+        (c) => String(c?.team?.id) !== String(teamId));
+      if (!formation) {
+        const fm = comp.formations;
+        const rec = Array.isArray(fm)
+          ? fm.find((x) => String(x?.team?.id) === String(teamId)
+              || x?.homeAway === me?.homeAway)
+          : fm && (fm[me?.homeAway] || (me?.homeAway === "home" ? fm.home : fm.away));
+        formation = typeof rec === "string" ? rec
+          : rec?.formation?.name || rec?.formation || rec?.name || null;
+      }
+      return {
+        id: e.id, date: e.date, starters, formation,
+        opp: opp?.team?.displayName || null,
+        gf: me?.score ?? null, ga: opp?.score ?? null,
+      };
+    }));
+    return games.filter(Boolean);
+  }
+
+  function aggregateXI(games) {
+    if (!games.length) return null;
+    const n = games.length;
+    const starts = new Map();
+    for (const g of games) {
+      for (const p of g.starters) starts.set(p, (starts.get(p) || 0) + 1);
+    }
+    const all = [...starts.entries()].map(([name, c]) => ({ name, c }))
+      .sort((a, b) => b.c - a.c);
+    const freq = Math.max(2, Math.ceil(n * 0.6));
+    const formations = {};
+    for (const g of games) {
+      if (g.formation) formations[g.formation] = (formations[g.formation] || 0) + 1;
+    }
+    const topFormation = Object.entries(formations).sort((a, b) => b[1] - a[1])[0] || null;
+    return {
+      n, all, usual: all.filter((p) => p.c >= freq), freq,
+      formations, topFormation,
+    };
+  }
+
   async function loadContext(m, force = false) {
     if (!m || m.sport !== "football") return null;
     const hit = ctxMem.get(m.key);
@@ -832,13 +936,28 @@
     const evId = String(m.key).replace(/^espn-/, "");
     const keys = LEAGUE_KEYS[m.league] || [];
     let ctx = null;
+    let usedKey = null;
     for (const k of keys) {
       const j = await fetchJSON(
         `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${k}/summary?event=${evId}`);
-      if (j && (j.header || j.boxscore)) { ctx = parseSummaryContext(j, m); break; }
+      if (j && (j.header || j.boxscore)) { ctx = parseSummaryContext(j, m); usedKey = k; break; }
     }
     if (!ctx) ctx = { injuries: [], officials: [], lineup: null, weather: null, h2h: [] };
     if (!ctx.weather && m.venue) ctx.weather = await weatherFor(m.venue, m.ts);
+    // Official XIs publish ~30 min before kickoff — for anything earlier,
+    // project the lineup from how the team actually lined up in its last 5.
+    if (!ctx.lineup?.length && usedKey) {
+      const ids = ctx.teamIds || { home: null, away: null };
+      if (ids.home && ids.away) {
+        const [hg, ag] = await Promise.all([
+          recentGames(usedKey, ids.home, evId, 5),
+          recentGames(usedKey, ids.away, evId, 5),
+        ]);
+        const home = aggregateXI(hg);
+        const away = aggregateXI(ag);
+        if (home || away) ctx.recent = { home, away };
+      }
+    }
     ctxMem.set(m.key, { at: Date.now(), ctx });
     return ctx;
   }
@@ -884,6 +1003,20 @@
       cards.push(`<div class="ctx-card"><h5>📋 Lineups</h5>
         ${ctx.lineup.map((t) => `<div class="line"><b>${esc(t.team)}</b> — ${t.players.length} listed<br>
           <span style="color:var(--dim)">${esc(t.players.slice(0, 11).join(", "))}</span></div>`).join("")}</div>`);
+    } else if (ctx.recent) {
+      const n = Math.max(ctx.recent.home?.n || 0, ctx.recent.away?.n || 0);
+      const side = (r, teamName) => {
+        if (!r) return `<div class="line"><b>${esc(teamName)}</b> — no recent lineup data</div>`;
+        const fm = r.topFormation
+          ? `${esc(r.topFormation[0])} in ${r.topFormation[1]}/${r.n}` : "formation varies";
+        const pick = (r.usual.length ? r.usual : r.all.slice(0, 11)).slice(0, 9);
+        return `<div class="line"><b>${esc(teamName)}</b> · ${fm}<br>
+          <span style="color:var(--dim)">Started ${r.freq}+ of last ${r.n}: ${pick.map((p) => `${esc(p.name)} (${p.c}/${r.n})`).join(", ")}</span></div>`;
+      };
+      cards.push(`<div class="ctx-card"><h5>🧩 Projected lineups — last ${n} matches</h5>
+        ${side(ctx.recent.home, current?.home?.name || "Home")}
+        ${side(ctx.recent.away, current?.away?.name || "Away")}
+        <div class="line" style="color:var(--dim)">Official XIs publish ~30 min before kickoff — this is how they actually lined up recently.</div></div>`);
     }
     if (ctx.officials.length) {
       cards.push(`<div class="ctx-card"><h5>⚖️ Officials</h5>
@@ -1099,8 +1232,19 @@
         cb.push("No injury news published for either side.");
       }
       if (ctx.lineup?.length) {
-        cb.push(`Lineups: ${ctx.lineup.map((t) =>
-          `${t.team} has ${t.players.length} players listed (${t.players.slice(0, 3).join(", ")}…)`).join("; ")}.`);
+        cb.push(`Official lineups: ${ctx.lineup.map((t) =>
+          `${t.team} lists ${t.players.length} (${t.players.slice(0, 3).join(", ")}…)`).join("; ")}.`);
+      } else if (ctx.recent) {
+        // official XIs publish ~30 min before kickoff — anything earlier must
+        // come from how the team actually lined up in its last matches
+        const pr = (r, name) => {
+          if (!r) return null;
+          const fm = r.topFormation ? `${r.topFormation[0]} (${r.topFormation[1]}/${r.n})` : "mixed shapes";
+          const pick = (r.usual.length ? r.usual : r.all.slice(0, 11)).slice(0, 11);
+          return `${name}: projected ${fm} — habitual starters ${pick.map((p) => `${p.name} (${p.c}/${r.n})`).join(", ")}`;
+        };
+        cb.push(`Projected lineups (official XI publishes ~30 min before kickoff, so use the last-match shape): `
+          + `${[pr(ctx.recent.home, m.home.name), pr(ctx.recent.away, m.away.name)].filter(Boolean).join("; ")}.`);
       }
       if (ctx.officials.length) cb.push(`Referee: ${ctx.officials[0].name}.`);
       if (ctx.weather) {
