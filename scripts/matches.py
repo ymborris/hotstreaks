@@ -356,6 +356,7 @@ def market_samples(rows_h: list[dict], rows_a: list[dict]) -> dict:
             "first_half_corners_match": lambda r: r["m"].get("corners_1h"),
             "half_corners_match": lambda r: half_diff(r["m"].get("corners_1h"), r["m"].get("corners_2h")),
             "half_goals_match": lambda r: half_diff(r.get("ht_total"), r["total"] - r["ht_total"] if r.get("ht_total") is not None else None),
+            "draw_match": lambda r: int(r["gf"] == r["ga"]),
             "team_win_team": lambda r: int(r["gf"] > r["ga"]),
             "handicap_team": lambda r: r["gf"] - r["ga"],
             "btts2_match": lambda r: int(r["gf"] >= 2 and r["ga"] >= 2),
