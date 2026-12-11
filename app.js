@@ -62,7 +62,7 @@
   let sportsLoad = "loading";
   let otherCards = [];
   let allCards = [];
-  const ANALYSIS_MARKETS = { corners: "Corners", btts: "Both teams to score", btts2: "Both teams to score 2+ (GG+2)", team_win: "Team to win", handicap: "Handicap",
+  const ANALYSIS_MARKETS = { corners: "Corners", btts: "Both teams to score", btts2: "Both teams to score 2+ (GG+2)", team_win: "Team to win", draw: "Match draw", handicap: "Handicap",
     half_goals: "Half with more goals", half_corners: "Half with more corners", goal_kicks: "Goal kicks", fouls: "Fouls", cards: "Cards", goals: "Goals",
     tackles: "Tackles", throws: "Throw-ins", first_half_goals: "First-half goals",
     first_half_corners: "First-half corners", saves: "Goalkeeper saves", shots: "Total shots", shots_on_target: "Shots on target" };
@@ -275,7 +275,7 @@
     shots: { match: [15.5, 18.5, 20.5, 22.5, 23.5, 24.5, 26.5, 28.5, 30.5], team: [5.5, 7.5, 9.5, 10.5, 11.5, 12.5, 14.5, 16.5] },
     goal_kicks: { match: [11.5, 13.5, 15.5, 17.5, 19.5, 21.5], team: [3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5] },
     first_half_corners: { match: [2.5, 3.5, 4.5, 5.5, 6.5] },
-    first_half_goals: { match: [0.5, 1.5, 2.5] }, btts: {}, btts2: {},
+    first_half_goals: { match: [0.5, 1.5, 2.5] }, btts: {}, btts2: {}, draw: {},
     half_goals: {}, half_corners: {}, team_win: { team: [], individual: true },
     handicap: { team: [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5], individual: true },
   };
@@ -328,7 +328,7 @@
       reason: `${p.hits}/${p.games} sampled matches · model ${p.confidence}%` } : null;
   }
 
-  const binaryMarket = (market) => market === "btts" || market === "btts2";
+  const binaryMarket = (market) => market === "btts" || market === "btts2" || market === "draw";
   const halfMarket = (market) => market === "half_goals" || market === "half_corners";
   const signedLine = (n) => n > 0 ? `+${n}` : String(n);
   const lineFilter = { line: "", direction: "", scope: "" };
@@ -343,13 +343,13 @@
     const levels = [...new Set(scoped.map((p) => p.threshold).filter(Number.isFinite))].sort((a,b) => a-b);
     const options = {
       line: (sportMarket ? levels : (config?.[lineFilter.scope || config.individual ? "team" : "match"] || [])).map((n) => [n, hf.type === "handicap" ? signedLine(n) : n]),
-      direction: binaryMarket(hf.type) ? [["yes", "Yes"], ["no", "No"]] : halfMarket(hf.type) ? [["first", "First half"], ["second", "Second half"]] : [["over", "Over"], ["under", "Under"]],
+      direction: hf.type === "draw" ? [["no", "No draw"]] : binaryMarket(hf.type) ? [["yes", "Yes"], ["no", "No"]] : halfMarket(hf.type) ? [["first", "First half"], ["second", "Second half"]] : [["over", "Over"], ["under", "Under"]],
       scope: [["match", "Match total"], ["individual", "Any individual team / player"], ["home", "Home team / player"], ["away", "Away team / player"]].filter(([key]) => sportMarket ? pool.some((p) => matchesLineScope(p.scope, key)) : key !== "match"),
     };
     for (const key of Object.keys(options)) {
       $(`home-${key}-field`).hidden = sportMarket ? (key === "scope" ? !options.scope.length : !levels.length) : !config || (key === "direction" && config.individual) || (key === "line" && !options.line.length) || (key === "scope" && !config.team);
       const el = $(`home-${key}`);
-      el.innerHTML = `<option value="">${key === "line" ? "Any line" : key === "scope" ? (sportMarket ? "Any scope" : config?.individual ? "Any individual team / player" : "Match total") : "Either"}</option>` +
+      el.innerHTML = `<option value="">${key === "line" ? "Any line" : key === "scope" ? (sportMarket ? "Any scope" : config?.individual ? "Any individual team / player" : "Match total") : hf.type === "draw" ? "Draw" : "Either"}</option>` +
         options[key].filter(([v]) => !(key === "scope" && config?.individual && v === "individual")).map(([v, label]) => `<option value="${v}">${label}</option>`).join("");
       el.value = lineFilter[key];
     }
@@ -369,7 +369,7 @@
     if (!samples.length || (side === "match" && (samples.length !== 2 || !hasBothMarketAverages(m, market)))) return null;
     // Average the two matchup histories equally, not as independent fixtures.
     const lines = binaryMarket(market) || halfMarket(market) || market === "team_win" ? [null] : filter.line ? [+filter.line] : lineOptions[market][side === "match" ? "match" : "team"];
-    const directions = market === "team_win" ? ["yes"] : market === "handicap" ? ["cover"] : filter.direction ? [filter.direction] : binaryMarket(market) ? ["yes", "no"] : halfMarket(market) ? ["first", "second"] : ["over", "under"];
+    const directions = market === "team_win" ? ["yes"] : market === "handicap" ? ["cover"] : filter.direction ? [filter.direction] : market === "draw" ? ["yes"] : binaryMarket(market) ? ["yes", "no"] : halfMarket(market) ? ["first", "second"] : ["over", "under"];
     let best;
     for (const line of lines) for (const dir of directions) {
       const counts = samples.map((arr) => [arr.filter((n) => dir === "yes" ? n === 1 : dir === "no" ? n === 0 : dir === "first" ? n > 0 : dir === "second" ? n < 0 : dir === "cover" ? n + line > 0 : dir === "over" ? n > line : n < line).length, arr.length]);
@@ -377,7 +377,7 @@
       if (best && best.pct >= pct) continue;
       const scope = side === "match" ? "Match" : m[side].name;
       const stat = market.startsWith("first_half_") ? `first-half ${market.slice(11)}` : market === "shots" ? "total shots" : market === "shots_on_target" ? "shots on target" : `total ${market.replaceAll("_", " ")}`;
-      best = { market, pick: binaryMarket(market) ? `${marketName(market)} — ${dir === "yes" ? "Yes" : "No"}` : halfMarket(market) ? `${dir === "first" ? "First" : "Second"} half to have more ${market === "half_goals" ? "goals" : "corners"}` : market === "team_win" ? `${scope} to win` : market === "handicap" ? `${scope} handicap ${signedLine(line)}` : `${scope} ${stat} — ${dir} ${line}`,
+      best = { market, pick: market === "draw" ? (dir === "yes" ? "Match to end in a draw" : "Match not to end in a draw") : binaryMarket(market) ? `${marketName(market)} — ${dir === "yes" ? "Yes" : "No"}` : halfMarket(market) ? `${dir === "first" ? "First" : "Second"} half to have more ${market === "half_goals" ? "goals" : "corners"}` : market === "team_win" ? `${scope} to win` : market === "handicap" ? `${scope} handicap ${signedLine(line)}` : `${scope} ${stat} — ${dir} ${line}`,
         scope: side, samples: Object.fromEntries(counts.map(([hits, games], i) => [histories[i][0], { hits, games }])), local: true, pct, verdict: pct >= 75 ? "BACK" : pct >= 60 ? "DOWNGRADE" : "AVOID",
         reason: `${counts.map(([hits, n]) => `${hits}/${n}`).join(" and ")} in recent samples · ${pct}% observed hit rate` };
     }
