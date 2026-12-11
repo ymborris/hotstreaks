@@ -1427,13 +1427,13 @@
   function buildSugPrompt(m, lines) {
     const ctx = getContext(m);
     const bits = [`Match: ${m.home.name} vs ${m.away.name} — ${m.league}, ${m.kickoffLabel} WAT.`];
-    bits.push(...contextEvidence(ctx));
+    bits.push(...contextEvidence(ctx).map((fact, i) => `Context #${i + 1}: ${fact}`));
     if (m.home.form || m.away.form) bits.push(`Recent form: ${m.home.name} ${m.home.form || "unavailable"}; ${m.away.name} ${m.away.form || "unavailable"}.`);
     bits.push("Candidate lines (only assess these): " + lines.map((s, i) => `${s.id ?? i + 1}. ${s.market}: ${s.pick} — ${s.reason}`).join("; "));
     return `Assess these match picks using the evidence below. Do not invent data, odds, or new lines. `
-      + `Do not treat unpublished lineups or referee assignments as evidence against a pick; cite an available fact or the sample.\n${bits.join(" ")}\n`
-      + `Rank BACK options first; do not treat DOWNGRADE or AVOID as recommended; then review any remaining candidates. Return one entry per candidate, including both Optimistic and Safe lanes when provided. Cite available match context where relevant. `
-      + `Reply only JSON: {"suggestions":[{"id":1,"verdict":"BACK|DOWNGRADE|AVOID","reason":"<max 18 words>"}]}`;
+      + `Treat hit rate as a baseline, not a verdict. Independently assess what the exact line measures. Wins and losses alone do not predict corners, fouls, or shots. A strong sample can be downgraded by contradictory matchup evidence; a weaker sample can be backed if relevant evidence outweighs it. Do not force a change or invent one.\n${bits.join(" ")}\n`
+      + `Rank BACK options first; do not treat DOWNGRADE or AVOID as recommended; then review any remaining candidates. Return one entry per candidate, including both Optimistic and Safe lanes when provided. For each verdict, explain how a supplied fact affects this exact line, not just its hit rate. Set contextId to that fact number only if it materially supports or weakens the pick, otherwise use null. `
+      + `Reply only JSON: {"suggestions":[{"id":1,"verdict":"BACK|DOWNGRADE|AVOID","contextId":null,"reason":"<max 28 words, explain the link to this line>"}]}`;
   }
 
   function localSuggestions(m) {
@@ -1508,7 +1508,7 @@
       } catch { /* explicit unavailable state for any remaining lines */ }
       const items = candidates.map((s) => {
         const review = reviews.get(idFor(s));
-        return review ? { ...s, local: false, rank: review.rank, reason: review.reason, verdict: review.verdict } : s;
+        return review ? { ...s, local: false, rank: review.rank, contextId: review.contextId, rawReason: review.rawReason || review.reason, reason: (review.rawReason || review.reason) + (contextEvidence(getContext(m))[review.contextId - 1] ? ` · Context cited: ${contextEvidence(getContext(m))[review.contextId - 1]}` : " · No decisive context cited"), verdict: review.verdict } : s;
       });
       sugCache.set(requestKey, { at: Date.now(), items, complete: reviews.size === ids.size });
       return items;
@@ -2149,7 +2149,7 @@
     }
     const evidence = contextEvidence(getContext(m));
     const ctxBlock = evidence.length ? `\nExternal match context (ESPN / weather):\n${evidence.join("\n")}\n` : "\nNO CONTEXT DATA RECEIVED.\n";
-    return `You are a careful sports betting analyst. Copy exact pick labels, including named teams or Match scope, and keep total shots distinct from shots on target. Do not invent or quote odds beyond the supplied candidates, and do not suggest lines below 1.20. Use the supplied context; if an item is unpublished, do not invent it or repeat missing fields as reasons. Use matchup and form evidence instead. `
+    return `You are a careful sports betting analyst. Copy exact pick labels, including named teams or Match scope, and keep total shots distinct from shots on target. Do not invent or quote odds beyond the supplied candidates, and do not suggest lines below 1.20. Use the supplied context; if an item is unpublished, do not invent it or repeat missing fields as reasons. Use matchup evidence where it applies to the exact line. Treat hit rate and form as baselines, not verdict rules. Explain why relevant context strengthens or weakens a pick, or say no decisive context was found. `
       + `${bits.join(" ")}\n`
       + `Model top picks from historical hit rates:\n${lines.join("\n")}\n`
       + ctxBlock
@@ -2182,6 +2182,7 @@
                 .filter((x) => x && Number.isInteger(Number(x.id)) && /^(back|downgrade|avoid)$/i.test(x.verdict || ""))
                 .map((x) => ({
                   id: Number(x.id),
+                  contextId: Number.isInteger(x.contextId) && x.contextId > 0 ? x.contextId : null,
                   verdict: /^(downgrade|avoid|back)$/i.test(String(x.verdict || ""))
                     ? String(x.verdict).toUpperCase() : "BACK",
                   reason: typeof x.reason === "string" ? x.reason : "",
@@ -2239,7 +2240,7 @@
     return aiCache._m;
   }
 
-  function aiCacheKey(m) { return `context-v5|${m.key}|${watDate()}`; }
+  function aiCacheKey(m) { return `context-v6|${m.key}|${watDate()}`; }
 
   function aiCacheSave(key, val) {
     const c = aiCache();
