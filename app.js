@@ -748,7 +748,16 @@
     return [...unique.values()].sort((a,b) => b.pct - a.pct).slice(0, 3);
   }
 
-  function statsHighlightsHtml(m, picks = statHighlights(m)) {
+  function homeHighlights(m) {
+    const picks = statHighlights(m);
+    // Any individual can qualify either side, but a fixture card focuses on
+    // the strongest qualifying side. Explicit Home/Away still selects that side.
+    return hf.type && isIndividualScope(picks[0]?.scope)
+      ? picks.filter((p) => p.scope === picks[0].scope)
+      : picks;
+  }
+
+  function statsHighlightsHtml(m, picks = homeHighlights(m)) {
     const missing = hf.type === "half_corners" || hf.type === "first_half_corners" ? "Not enough recorded corner counts by half for both teams." : hf.type === "goal_kicks" ? "Not enough recorded goal-kick counts for the selected scope." : "Not enough stored data for this selection.";
     return `<div class="picks stat-highlights"><div class="picks-head"><span>${hf.type ? esc(marketName(hf.type)) : "Top stats highlights"}</span></div>
       ${picks.length ? picks.map((p) => {
@@ -758,13 +767,18 @@
           return sample?.length ? +(sample.reduce((a,b) => a+b, 0) / sample.length).toFixed(1) : null;
         })() : null);
         const rates = ["home", "away"].map((side) => { const x = p.samples?.[side]; return x ? Math.round(100 * x.hits / x.games) : null; });
-        const bars = avgs.some((v) => v != null) ? cmpRow(p.market === "first_half_goals" ? "Recent first-half match averages · home history / away history" : "Last 10 averages · home / away", ...avgs)
+        const side = hf.type && isIndividualScope(p.scope) ? p.scope : null;
+        const avg = side ? avgs[side === "home" ? 0 : 1] : null;
+        const bars = side ? (Number.isFinite(avg) ? `<div class="sug-reason">${esc(m[side].name)} · last 10 average: ${avg}</div>` : "")
+          : avgs.some((v) => v != null) ? cmpRow(p.market === "first_half_goals" ? "Recent first-half match averages · home history / away history" : "Last 10 averages · home / away", ...avgs)
           : rates.some((v) => v != null) ? cmpRow("Observed hit rate · home / away history", ...rates, "%", true) : "";
         return `<div class="stat-highlight"><strong>${esc(p.pick)}</strong><div class="sug-reason">${esc(p.reason)}${p.samples && !p.reason.includes("%") ? ` · ${p.pct}% observed` : ""}</div>${bars}</div>`;
       }).join("") : `<div class="no-picks">${missing}</div>`}</div>`;
   }
 
   function matchCard(m) {
+    const picks = homeHighlights(m);
+    const side = hf.type && isIndividualScope(picks[0]?.scope) ? picks[0].scope : null;
     const other = m.sport !== "football";
     const lgTag = other
       ? `<span class="lg-tag other">${SPORT_ICON[m.sport] || ""} ${esc(m.league)}</span>`
@@ -772,12 +786,12 @@
     return `<article class="mcard" data-open="${esc(m.key)}">
       <div class="mcard-top">${lgTag}<span>${esc(m.kickoffLabel)}</span>
         <span class="cd" data-ts="${m.ts}">${cdText(m.ts)}</span></div>
-      <div class="mcard-teams">
+      ${side ? `<div class="mcard-teams"><div class="tm"><b>${esc(m[side].name)}</b><div class="form-dots">${formDots(m[side].form)}</div><span class="team-bar-key ${side}" aria-hidden="true"></span></div></div>` : `<div class="mcard-teams">
         <div class="tm"><b>${esc(m.home.name)}</b><div class="form-dots">${formDots(m.home.form)}</div><span class="team-bar-key home" aria-hidden="true"></span></div>
         <span class="vs">VS</span>
         <div class="tm away"><b>${esc(m.away.name)}</b><div class="form-dots">${formDots(m.away.form, true)}</div><span class="team-bar-key away" aria-hidden="true"></span></div>
-      </div>
-      ${statsHighlightsHtml(m)}
+      </div>`}
+      ${statsHighlightsHtml(m, picks)}
       <button class="open-outlook">View match outlook →</button>
     </article>`;
   }
@@ -849,7 +863,10 @@
       if (fr) fr.onclick = retryFeed;
     } else if (hf.view === "table") {
       feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(marketName(hf.type) || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
-        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${statsHighlightsHtml(c)}</td></tr>`;
+        const picks = homeHighlights(c);
+        const side = hf.type && isIndividualScope(picks[0]?.scope) ? picks[0].scope : null;
+        const title = side ? c[side].name : `${c.home.name} vs ${c.away.name}`;
+        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(title)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${statsHighlightsHtml(c, picks)}</td></tr>`;
       }).join("")}</tbody></table></div>`;
     } else if (hf.sort !== "kickoff") {
       feed.innerHTML = cards.map(matchCard).join("");
