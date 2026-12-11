@@ -824,3 +824,11 @@
   #homeFeed .open-outlook { margin-top: 4px; padding: 5px 8px; min-height: 34px; }
   .home-card-columns { gap: 3px; }
 }
+
+.stat-highlight { padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.stat-highlight:last-child { border-bottom: 0; }
+.stat-highlight .cmp-row { padding: 2px 0; margin: 0; }
+.stat-highlight .cr-bars .bar { height: 4px; }
+.outlook-ai-toggle { margin: 0 auto 16px; max-width: 780px; padding-inline: 14px; }
+.outlook-ai-toggle summary { width: fit-content; cursor: pointer; }
+@media (min-width: 1000px) { .outlook-ai-toggle { max-width: none; } }

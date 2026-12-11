@@ -348,8 +348,11 @@
     if (!data || !lineOptions[market]) return null;
     const side = filter.scope || "match";
     const key = `${market}_${side === "match" ? "match" : "team"}`;
-    const samples = (side === "match" ? [data.home?.[key], data.away?.[key]] : [data[side]?.[key]])
-      .filter((arr) => arr?.length >= 5);
+    const histories = (side === "match" ? ["home", "away"] : [side]).flatMap((name) => {
+      const arr = data[name]?.[key];
+      return arr?.length >= 5 ? [[name, filter.lastTen ? arr.slice(0, 10) : arr]] : [];
+    });
+    const samples = histories.map(([, arr]) => arr);
     if (!samples.length) return null;
     // Average the two matchup histories equally, not as independent fixtures.
     const lines = market === "btts" ? [null] : filter.line ? [+filter.line] : lineOptions[market][side === "match" ? "match" : "team"];
@@ -362,7 +365,7 @@
       const scope = side === "match" ? "Match" : m[side].name;
       const stat = market === "first_half_goals" ? "first-half goals" : `total ${market}`;
       best = { market, pick: market === "btts" ? `Both teams to score — ${dir === "yes" ? "Yes" : "No"}` : `${scope} ${stat} — ${dir} ${line}`,
-        local: true, pct, verdict: pct >= 75 ? "BACK" : pct >= 60 ? "DOWNGRADE" : "AVOID",
+        scope: side, samples: Object.fromEntries(counts.map(([hits, games], i) => [histories[i][0], { hits, games }])), local: true, pct, verdict: pct >= 75 ? "BACK" : pct >= 60 ? "DOWNGRADE" : "AVOID",
         reason: `${counts.map(([hits, n]) => `${hits}/${n}`).join(" and ")} in recent samples · ${pct}% observed hit rate` };
     }
     return best;
@@ -410,7 +413,7 @@
     if (when) {
       when.innerHTML = HOME_WHEN.map(([k, l]) =>
         `<button class="chip ${hf.when === k ? "active" : ""}" data-hwhen="${k}" ${hf.status === "started" ? "disabled" : ""}>${l}</button>`).join("")
-        + `<button class="chip ${hf.picks ? "active" : ""}" data-hpicks="1">With AI picks</button>`;
+        + `<button class="chip ${hf.picks ? "active" : ""}" data-hpicks="1">With stats highlights</button>`;
     }
   }
 
@@ -648,32 +651,73 @@
     return [exact, ...differentScopes, ...related].filter((p) => p && !seen.has(p.pick) && seen.add(p.pick)).slice(0, 8);
   }
 
+  const metricAverages = { goals: "gfPer", corners: "cornersPer", cards: "cardsPer", fouls: "foulsPer",
+    tackles: "tacklesPer", throws: "throwsPer", saves: "savesPer", shots: "shotsPer", shots_on_target: "sotPer", xg: "xgPer" };
+
+  function statHighlights(m) {
+    const market = hf.type;
+    if (market && lineOptions[market]) {
+      const exact = detailedSuggestion(m, market, { ...lineFilter, lastTen: true });
+      return exact ? [exact] : [];
+    }
+    const hasScope = Boolean(market && lineFilter.scope);
+    const pool = m.sport === "football"
+      ? ["home", "away"].flatMap((side) => (m.metrics?.[side] || []).map((p) => ({ ...p, sample: side, scope: pickSide(p, side), market: pickMarket(p), text: lbl(p, m, side) })))
+      : (m.pool || []).map((p) => sportLine(m, p)).filter(Boolean).map((p) => ({ ...p, sample: p.side, text: p.pick }));
+    const lines = new Map();
+    for (const p of pool) {
+      if (!p.games || p.hits == null || (market && p.market !== market) || (hasScope && p.scope !== lineFilter.scope)) continue;
+      if (market && lineFilter.direction && p.direction !== lineFilter.direction) continue;
+      if (market && lineFilter.line && p.threshold !== +lineFilter.line) continue;
+      if (!lines.has(p.text)) lines.set(p.text, { market: p.market, pick: p.text, scope: p.scope, samples: {} });
+      lines.get(p.text).samples[p.sample] = { hits: p.hits, games: p.games };
+    }
+    const paired = [];
+    if (!market && m.raw?.marketSamples) {
+      for (const key of ["goals", "corners"]) {
+        const samples = m.raw.marketSamples;
+        if (!['home', 'away'].every((side) => samples[side]?.[`${key}_match`]?.length >= 5)) continue;
+        const avgs = [m.form?.home?.[metricAverages[key]], m.form?.away?.[metricAverages[key]]];
+        if (!avgs.every(Number.isFinite)) continue;
+        const combined = avgs[0] + avgs[1];
+        const line = [...lineOptions[key].match].reverse().find((n) => n < combined);
+        if (line != null) {
+          const p = detailedSuggestion(m, key, { line: String(line), direction: "over", lastTen: true });
+          if (p) paired.push(p);
+        }
+      }
+    }
+    const metricPicks = [...lines.values()].filter((p) => market || p.scope !== "match" || Object.keys(p.samples).length === 2)
+      .map((p) => {
+        const samples = Object.values(p.samples);
+        return { ...p, pct: Math.round(100 * samples.reduce((acc, x) => acc + x.hits / x.games, 0) / samples.length),
+          reason: samples.map((x) => `${x.hits}/${x.games}`).join(" and ") + " recent matches" };
+      });
+    const unique = new Map();
+    for (const p of [...paired, ...metricPicks]) if (!unique.has(p.pick)) unique.set(p.pick, p);
+    return [...unique.values()].sort((a,b) => b.pct - a.pct).slice(0, 3);
+  }
+
+  function statsHighlightsHtml(m, picks = statHighlights(m)) {
+    return `<div class="picks stat-highlights"><div class="picks-head"><span>${hf.type ? esc(marketName(hf.type)) : "Top stats highlights"}</span></div>
+      ${picks.length ? picks.map((p) => {
+        const stat = metricAverages[p.market];
+        const avgs = ["home", "away"].map((side) => stat ? m.form?.[side]?.[stat] : p.market === "first_half_goals" ? (() => {
+          const sample = m.raw?.marketSamples?.[side]?.first_half_goals_match?.slice(0, 10);
+          return sample?.length ? +(sample.reduce((a,b) => a+b, 0) / sample.length).toFixed(1) : null;
+        })() : null);
+        const rates = ["home", "away"].map((side) => { const x = p.samples?.[side]; return x ? Math.round(100 * x.hits / x.games) : null; });
+        const bars = avgs.some((v) => v != null) ? cmpRow(p.market === "first_half_goals" ? "Recent first-half match averages · home history / away history" : "Last 10 averages · home / away", ...avgs)
+          : rates.some((v) => v != null) ? cmpRow("Observed hit rate · home / away history", ...rates, "%", true) : "";
+        return `<div class="stat-highlight"><strong>${esc(p.pick)}</strong><div class="sug-reason">${esc(p.reason)}${p.samples && !p.reason.includes("%") ? ` · ${p.pct}% observed` : ""}</div>${bars}</div>`;
+      }).join("") : `<div class="no-picks">Not enough stored data for a supported ${hf.type ? "line in this market" : "highlight"}.</div>`}</div>`;
+  }
+
   function matchCard(m) {
     const other = m.sport !== "football";
     const lgTag = other
       ? `<span class="lg-tag other">${SPORT_ICON[m.sport] || ""} ${esc(m.league)}</span>`
       : `<span class="lg-tag">${esc(m.league)}</span>`;
-    const pr = pairFor(m, hf.type);
-    // two lanes at once — optimistic ABOVE safe, exactly like the last-10
-    // comparison rows: label, one approximate price, a confidence bar each
-    const lane = (p, role) => {
-      if (!p) return `<div class="pair-lane ${role}"><span class="role-tag ${role}">${role === "opt" ? "OPTIMISTIC" : "SAFE"}</span>
-        <div class="sug-reason">${role === "opt" ? "No checked line meets the unfloored 1.80 minimum." : "No separate line meets the 1.20 minimum."}</div></div>`;
-      const odds = role === "opt" ? appx(pr.optOdds) : appx(p.safeOdds);
-      return `<div class="pair-lane ${role}">
-        <div class="pl-top">
-          <span class="role-tag ${role}">${role === "opt" ? "OPTIMISTIC" : "SAFE"}</span>
-          <span class="pl-name">${esc(lbl(p, m))}</span>
-          ${starBtn(m, p, "star-btn")}
-          <span class="pl-odds">${odds}</span>
-        </div>
-        <div class="sug-reason" data-pair-review="${role}">${pairReviewText(m, role, homeReviewKey(m))}</div>
-        <div class="cr-bars"><span class="bar ${role === "opt" ? "h" : "a"}">
-          <i style="width:${Math.min(100, p.confidence || 0)}%"></i></span></div>
-      </div>`;
-    };
-    const notes = hf.type ? [] : lossNotes(m);
-    const picks = `${lane(pr.opt, "opt")}${lane(pr.safe, "safe")}`;
     return `<article class="mcard" data-open="${esc(m.key)}">
       <div class="mcard-top">${lgTag}<span>${esc(m.kickoffLabel)}</span>
         <span class="cd" data-ts="${m.ts}">${cdText(m.ts)}</span></div>
@@ -682,17 +726,7 @@
         <span class="vs">VS</span>
         <div class="tm away"><b>${esc(m.away.name)}</b><div class="form-dots">${formDots(m.away.form, true)}</div></div>
       </div>
-      <div class="home-card-columns">
-        <div class="picks home-card-pair">
-          <div class="picks-head"><span>Optimistic / Safe</span><span class="legend">approx odds (&gt;)</span></div>
-          ${picks}
-          ${notes.map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
-        </div>
-        ${homeDesktop.matches ? `<section class="home-card-top3"><div class="picks" data-home-top3><div class="picks-head">Top 3 suggestions</div>${homeTopThree(m)}</div></section>` : `<details class="home-card-top3" data-home-suggestions ${homeExpanded.has(m.key) ? "open" : ""}>
-          <summary>Top 3 suggestions</summary><div class="picks" data-home-top3>${homeTopThree(m)}</div>
-        </details>`}
-      </div>
-      ${hf.type ? `<div class="home-card-market">${homeMarketPanel(m)}</div>` : ""}
+      ${statsHighlightsHtml(m)}
       <button class="open-outlook">View match outlook →</button>
     </article>`;
   }
@@ -722,14 +756,13 @@
       const start = custom ? now + homeRange.from * 3600 : -Infinity;
       cards = cards.filter((c) => c.ts >= start && c.ts <= end);
     }
-    if (hf.picks) cards = cards.filter((c) => hf.type ? Boolean(homeCandidate(c)) : (c.top3 || []).length > 0);
+    if (hf.picks) cards = cards.filter((c) => statHighlights(c).length > 0);
     if (hf.q) {
       cards = cards.filter((c) =>
         `${c.home.name} ${c.away.name} ${c.league}`.toLowerCase().includes(hf.q));
     }
     if (hf.sort === "likely") {
-      const scores = new Map(cards.map((c) => [c, hf.type ? (homeCandidate(c)?.pct ?? -1)
-        : Math.max(-1, ...(c.top3 || []).map((p) => p.confidence || 0))]));
+      const scores = new Map(cards.map((c) => [c, statHighlights(c)[0]?.pct ?? -1]));
       cards.sort((a, b) => scores.get(b) - scores.get(a) || a.ts - b.ts);
     } else if (hf.sort === "length" || hf.sort === "runs") {
       const score = (c) => hf.sort === "length" ? Math.max(0, ...matchingRuns(c).map((r) => r.length)) : matchingRuns(c).length;
@@ -763,9 +796,7 @@
       if (fr) fr.onclick = retryFeed;
     } else if (hf.view === "table") {
       feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(marketName(hf.type) || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
-        const { opt, safe, optOdds } = pairFor(c, hf.type);
-        const lines = [opt && `Optimistic: ${lbl(opt, c)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe, c)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
-        return `<tr data-match-review="${esc(c.key)}"><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${hf.type ? `<div class="home-card-market">${homeMarketPanel(c)}</div><div data-home-top3>${homeTopThree(c)}</div>` : (lines.map(esc).join("<br>") || "—") + contextNotice(c)}</td></tr>`;
+        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${statsHighlightsHtml(c)}</td></tr>`;
       }).join("")}</tbody></table></div>`;
     } else if (hf.sort !== "kickoff") {
       feed.innerHTML = cards.map(matchCard).join("");
@@ -783,16 +814,16 @@
       }
       feed.innerHTML = html;
     }
-    const withPicks = cards.filter((c) => hf.type ? Boolean(homeCandidate(c)) : c.top3.length).length;
+    const withPicks = cards.filter((c) => statHighlights(c).length > 0).length;
     const gen = footballFeed.generatedAt ? new Date(footballFeed.generatedAt) : null;
     const genTxt = gen && !isNaN(gen)
       ? `updated ${gen.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" })} ${gen.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })}`
       : "kickoffs WAT";
     $("homeSub").textContent = cards.length
-      ? `${cards.length} matches · ${withPicks} with AI picks · ${genTxt}`
-      : `AI match picks · kickoffs WAT`;
+      ? `${cards.length} matches · ${withPicks} with stats highlights · ${genTxt}`
+      : `Match stats · kickoffs WAT`;
     tickCountdowns();
-    scheduleHomeChecks(cards);
+
     const next = (hf.status === "started" ? scope : cards).reduce((earliest, c) =>
       isUpcoming(c, now) ? Math.min(earliest, c.ts) : earliest, Infinity);
     const refresh = hf.when === "custom" && hf.status !== "started" ? Math.min(next, now + 30) : next;
@@ -826,12 +857,9 @@
         <span>${cdText(m.ts)} to kickoff</span>
         ${m.sport === "football" && !m.hasHistory ? `<span style="color:var(--today)">no stored history yet</span>` : ""}
       </div>`;
-    // reset to the AI tab every time a match is opened
-    [...$("outlookTabs").children].forEach((b) => b.classList.toggle("active", b.dataset.ot === "ai"));
-    $("ot-ai").classList.add("on");
-    $("ot-aisug").classList.remove("on");
-    $("ot-data").classList.remove("on");
-    renderAI();
+    $("outlookAI").open = false;
+    for (const id of ["ot-ai", "ot-aisug"]) { $(id).classList.remove("on"); $(id).replaceChildren(); }
+    for (const button of $("outlookTabs").children) button.classList.remove("active");
     renderData();
   }
 
@@ -2437,8 +2465,8 @@
       [...$( "outlookTabs").children].forEach((x) => x.classList.toggle("active", x === b));
       $("ot-ai").classList.toggle("on", b.dataset.ot === "ai");
       $("ot-aisug").classList.toggle("on", b.dataset.ot === "sug");
-      $("ot-data").classList.toggle("on", b.dataset.ot === "data");
-      if (b.dataset.ot === "sug") renderAiSuggestions();
+      if (b.dataset.ot === "ai" && !$("ot-ai").hasChildNodes()) renderAI();
+      if (b.dataset.ot === "sug" && !$("ot-aisug").hasChildNodes()) renderAiSuggestions();
     });
     $("homeSports").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-hs]");
