@@ -749,12 +749,18 @@
   }
 
   function homeHighlights(m) {
+    return m.displayPicks ?? statHighlights(m);
+  }
+
+  function homeResults(m) {
     const picks = statHighlights(m);
-    // Any individual can qualify either side, but a fixture card focuses on
-    // the strongest qualifying side. Explicit Home/Away still selects that side.
-    return hf.type && isIndividualScope(picks[0]?.scope)
-      ? picks.filter((p) => p.scope === picks[0].scope)
-      : picks;
+    if (hf.type && picks.some((p) => isIndividualScope(p.scope))) {
+      return ["home", "away"].flatMap((side) => {
+        const displayPicks = picks.filter((p) => p.scope === side);
+        return displayPicks.length ? [{ ...m, displaySide: side, displayPicks }] : [];
+      });
+    }
+    return picks.length || !(hf.type || hf.picks) ? [{ ...m, displayPicks: picks }] : [];
   }
 
   function statsHighlightsHtml(m, picks = homeHighlights(m)) {
@@ -778,7 +784,7 @@
 
   function matchCard(m) {
     const picks = homeHighlights(m);
-    const side = hf.type && isIndividualScope(picks[0]?.scope) ? picks[0].scope : null;
+    const side = m.displaySide;
     const other = m.sport !== "football";
     const lgTag = other
       ? `<span class="lg-tag other">${SPORT_ICON[m.sport] || ""} ${esc(m.league)}</span>`
@@ -821,19 +827,21 @@
       const start = custom ? now + homeRange.from * 3600 : -Infinity;
       cards = cards.filter((c) => c.ts >= start && c.ts <= end);
     }
-    if (hf.type || hf.picks) cards = cards.filter((c) => statHighlights(c).length > 0);
+
     if (hf.q) {
       cards = cards.filter((c) =>
         `${c.home.name} ${c.away.name} ${c.league}`.toLowerCase().includes(hf.q));
     }
+    cards = cards.flatMap(homeResults);
+    const resultLabel = cards.some((c) => c.displaySide) ? "team result" : "match";
     if (hf.sort === "likely") {
-      const scores = new Map(cards.map((c) => [c, statHighlights(c)[0]?.pct ?? -1]));
+      const scores = new Map(cards.map((c) => [c, homeHighlights(c)[0]?.pct ?? -1]));
       cards.sort((a, b) => scores.get(b) - scores.get(a) || a.ts - b.ts);
     } else if (hf.sort === "length" || hf.sort === "runs") {
       const score = (c) => hf.sort === "length" ? Math.max(0, ...matchingRuns(c).map((r) => r.length)) : matchingRuns(c).length;
       cards.sort((a,b) => score(b) - score(a) || a.ts - b.ts);
     } else if (hf.sort === "team") {
-      cards.sort((a,b) => a.home.name.localeCompare(b.home.name) || a.ts - b.ts);
+      cards.sort((a,b) => a[a.displaySide || "home"].name.localeCompare(b[b.displaySide || "home"].name) || a.ts - b.ts);
     } else if (hf.sort === "league") {
       cards.sort((a, b) => String(a.league).localeCompare(String(b.league)) || a.ts - b.ts);
     } else {
@@ -864,7 +872,7 @@
     } else if (hf.view === "table") {
       feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(marketName(hf.type) || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
         const picks = homeHighlights(c);
-        const side = hf.type && isIndividualScope(picks[0]?.scope) ? picks[0].scope : null;
+        const side = c.displaySide;
         const title = side ? c[side].name : `${c.home.name} vs ${c.away.name}`;
         return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(title)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${statsHighlightsHtml(c, picks)}</td></tr>`;
       }).join("")}</tbody></table></div>`;
@@ -879,18 +887,18 @@
       let html = "";
       for (const [date, list] of byDay) {
         const [label, isToday] = dayLabel(date);
-        html += `<div class="day-label${isToday ? " today" : ""}">${esc(label)} <span>${date} · ${list.length} match${list.length > 1 ? "es" : ""}</span></div>`;
+        html += `<div class="day-label${isToday ? " today" : ""}">${esc(label)} <span>${date} · ${list.length} ${resultLabel}${list.length === 1 ? "" : resultLabel === "match" ? "es" : "s"}</span></div>`;
         html += list.map((c) => { try { return matchCard(c); } catch { return ""; } }).join("");
       }
       feed.innerHTML = html;
     }
-    const withPicks = cards.filter((c) => statHighlights(c).length > 0).length;
+    const withPicks = cards.filter((c) => homeHighlights(c).length > 0).length;
     const gen = footballFeed.generatedAt ? new Date(footballFeed.generatedAt) : null;
     const genTxt = gen && !isNaN(gen)
       ? `updated ${gen.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Africa/Lagos" })} ${gen.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })}`
       : "kickoffs WAT";
     $("homeSub").textContent = cards.length
-      ? `${cards.length} matches · ${withPicks} with stats highlights · ${genTxt}`
+      ? `${cards.length} ${resultLabel}${cards.length === 1 ? "" : resultLabel === "match" ? "es" : "s"} · ${withPicks} with stats highlights · ${genTxt}`
       : `Match stats · kickoffs WAT`;
     tickCountdowns();
 
