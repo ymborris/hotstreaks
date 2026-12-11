@@ -133,7 +133,7 @@ STAT_ALIASES: dict[str, tuple[str, ...]] = {
     "sot":      ("shotsOnTarget", "shotsOnTargetTotal"),
     "soff":     ("shotsOffTarget",),
     "blocked":  ("blockedShots",),
-    "goal_kicks": ("goalKicks",),
+    "goal_kicks": ("goalKicks", "totalGoalKicks", "goalKicksTaken"),
     "corners_1h": ("firstHalfCornerKicks", "firstHalfCorners"),
     "corners_2h": ("secondHalfCornerKicks", "secondHalfCorners"),
     "corners":  ("cornerKicks", "corners", "wonCorners"),
@@ -298,6 +298,27 @@ def parse_event(entry: dict) -> dict | None:
     }
 
 
+def scoring_appearances(summary: dict) -> dict:
+    out = {}
+    for team in summary.get("rosters") or []:
+        side = {"home": "h", "away": "a"}.get(team.get("homeAway"))
+        if not side:
+            continue
+        players = {}
+        for entry in team.get("roster") or []:
+            stats = {s.get("name"): num(s.get("value", s.get("displayValue")))
+                     for s in entry.get("stats") or []}
+            athlete = entry.get("athlete") or {}
+            pid = athlete.get("id")
+            name = athlete.get("displayName") or athlete.get("fullName")
+            goals = stats.get("totalGoals")
+            if pid and name and (stats.get("appearances") or 0) > 0 and goals is not None:
+                players[f"espn:{pid}"] = {"name": name, "scored": int(goals > 0)}
+        if players:
+            out[side] = players
+    return out
+
+
 def fetch_summary(event_id, league_key: str) -> dict | None:
     """Match summary -> {'ht': [h,a]|None, 'stt': {'h': {...}, 'a': {...}}}.
 
@@ -321,14 +342,19 @@ def fetch_summary(event_id, league_key: str) -> dict | None:
         flat = {}
         for s in (t.get("statistics") or []):
             name = s.get("name")
+            value = s.get("value", s.get("displayValue"))
             if name:
-                flat[name] = s.get("value", s.get("displayValue"))
+                flat[name] = value
+            if (s.get("label") or "").strip().casefold() == "goal kicks":
+                flat.setdefault("goalKicks", value)
         for key, aliases in STAT_ALIASES.items():
             got = None
             for alias in aliases:
                 if alias in flat:
                     got = num(flat[alias])
                     break
+            if key == "goal_kicks" and (not isinstance(got, int) or got < 0):
+                continue
             if got is not None:
                 if key == "poss" and isinstance(got, float):
                     got = round(got, 1)
@@ -368,7 +394,7 @@ def fetch_summary(event_id, league_key: str) -> dict | None:
 
     if ht is None and all(not v for v in stt.values()):
         return None
-    return {"ht": ht, "stt": stt}
+    return {"ht": ht, "stt": stt, "players": scoring_appearances(j)}
 
 
 def norm_name(s: str) -> str:

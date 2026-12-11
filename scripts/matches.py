@@ -351,6 +351,10 @@ def market_samples(rows_h: list[dict], rows_a: list[dict]) -> dict:
             "shots_on_target_team": lambda r: r["t"].get("sot"),
             "shots_match": lambda r: r["m"].get("shots"),
             "shots_team": lambda r: r["t"].get("shots"),
+            "offsides_match": lambda r: r["m"].get("offsides"),
+            "offsides_team": lambda r: r["t"].get("offsides"),
+            "first_half_win_team": lambda r: int(r["ht_diff"] > 0) if r["ht_diff"] is not None else None,
+            "first_half_draw_match": lambda r: int(r["ht_diff"] == 0) if r["ht_diff"] is not None else None,
             "goal_kicks_match": lambda r: r["m"].get("goal_kicks"),
             "goal_kicks_team": lambda r: r["t"].get("goal_kicks"),
             "first_half_corners_match": lambda r: r["m"].get("corners_1h"),
@@ -364,6 +368,16 @@ def market_samples(rows_h: list[dict], rows_a: list[dict]) -> dict:
         }
         out[side] = {key: [v for r in reversed(rows) if (v := get(r)) is not None][:HS.LOOKBACK]
                      for key, get in columns.items()}
+        # Use recent appearances for players seen in the latest covered lineup.
+        latest = next((r["players"] for r in reversed(rows[-3:]) if r["players"]), {})
+        scorers = []
+        for pid, player in latest.items():
+            appearances = [r["players"][pid]["scored"] for r in reversed(rows[-HS.LOOKBACK:])
+                           if pid in r["players"]][:10]
+            if len(appearances) >= 5 and any(appearances):
+                scorers.append({"name": player["name"], "hits": sum(appearances), "games": len(appearances)})
+        if scorers:
+            out[side]["player_to_score"] = scorers
     return out
 
 
