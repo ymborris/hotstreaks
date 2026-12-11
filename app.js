@@ -663,23 +663,15 @@
     const market = hf.type;
     if (market && lineOptions[market]) {
       const exact = detailedSuggestion(m, market, { ...lineFilter, lastTen: true });
-      if (exact) return [exact];
-      if (!lineFilter.scope && lineOptions[market].team && !hasBothMarketAverages(m, market)) {
-        return ["home", "away"].flatMap((scope) => {
-          if (!Number.isFinite(m.form?.[scope]?.[metricAverages[market]])) return [];
-          const teamPick = detailedSuggestion(m, market, { scope, direction: lineFilter.direction, lastTen: true });
-          return teamPick ? [{ ...teamPick, fallback: true }] : [];
-        }).sort((a,b) => b.pct - a.pct);
-      }
-      return [];
+      return exact ? [exact] : [];
     }
-    const hasScope = Boolean(market && lineFilter.scope);
+    const selectedScope = market ? (lineFilter.scope || (marketSport(market) === "football" ? "match" : "")) : "";
     const pool = m.sport === "football"
       ? ["home", "away"].flatMap((side) => (m.metrics?.[side] || []).map((p) => ({ ...p, sample: side, scope: pickSide(p, side), market: pickMarket(p), text: lbl(p, m, side) })))
       : (m.pool || []).map((p) => sportLine(m, p)).filter(Boolean).map((p) => ({ ...p, sample: p.side, text: p.pick }));
     const lines = new Map();
     for (const p of pool) {
-      if (!p.games || p.hits == null || (market && p.market !== market) || (hasScope && p.scope !== lineFilter.scope)) continue;
+      if (!p.games || p.hits == null || (market && p.market !== market) || (selectedScope && p.scope !== selectedScope)) continue;
       if (market && lineFilter.direction && p.direction !== lineFilter.direction) continue;
       if (market && lineFilter.line && p.threshold !== +lineFilter.line) continue;
       if (!lines.has(p.text)) lines.set(p.text, { market: p.market, pick: p.text, scope: p.scope, samples: {} });
@@ -713,7 +705,6 @@
 
   function statsHighlightsHtml(m, picks = statHighlights(m)) {
     return `<div class="picks stat-highlights"><div class="picks-head"><span>${hf.type ? esc(marketName(hf.type)) : "Top stats highlights"}</span></div>
-      ${picks.some((p) => p.fallback) ? `<div class="sug-reason">Match total unavailable: both teams need data. Showing team-only lines instead.</div>` : ""}
       ${picks.length ? picks.map((p) => {
         const stat = metricAverages[p.market];
         const avgs = ["home", "away"].map((side) => stat ? m.form?.[side]?.[stat] : p.market === "first_half_goals" ? (() => {
