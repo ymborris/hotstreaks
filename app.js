@@ -353,7 +353,7 @@
       return arr?.length >= 5 ? [[name, filter.lastTen ? arr.slice(0, 10) : arr]] : [];
     });
     const samples = histories.map(([, arr]) => arr);
-    if (!samples.length) return null;
+    if (!samples.length || (side === "match" && (samples.length !== 2 || !hasBothMarketAverages(m, market)))) return null;
     // Average the two matchup histories equally, not as independent fixtures.
     const lines = market === "btts" ? [null] : filter.line ? [+filter.line] : lineOptions[market][side === "match" ? "match" : "team"];
     const directions = filter.direction ? [filter.direction] : market === "btts" ? ["yes", "no"] : ["over", "under"];
@@ -654,11 +654,24 @@
   const metricAverages = { goals: "gfPer", corners: "cornersPer", cards: "cardsPer", fouls: "foulsPer",
     tackles: "tacklesPer", throws: "throwsPer", saves: "savesPer", shots: "shotsPer", shots_on_target: "sotPer", xg: "xgPer" };
 
+  function hasBothMarketAverages(m, market) {
+    const key = metricAverages[market];
+    return !key || m.sport !== "football" || ["home", "away"].every((side) => Number.isFinite(m.form?.[side]?.[key]));
+  }
+
   function statHighlights(m) {
     const market = hf.type;
     if (market && lineOptions[market]) {
       const exact = detailedSuggestion(m, market, { ...lineFilter, lastTen: true });
-      return exact ? [exact] : [];
+      if (exact) return [exact];
+      if (!lineFilter.scope && lineOptions[market].team && !hasBothMarketAverages(m, market)) {
+        return ["home", "away"].flatMap((scope) => {
+          if (!Number.isFinite(m.form?.[scope]?.[metricAverages[market]])) return [];
+          const teamPick = detailedSuggestion(m, market, { scope, direction: lineFilter.direction, lastTen: true });
+          return teamPick ? [{ ...teamPick, fallback: true }] : [];
+        }).sort((a,b) => b.pct - a.pct);
+      }
+      return [];
     }
     const hasScope = Boolean(market && lineFilter.scope);
     const pool = m.sport === "football"
@@ -687,7 +700,7 @@
         }
       }
     }
-    const metricPicks = [...lines.values()].filter((p) => market || p.scope !== "match" || Object.keys(p.samples).length === 2)
+    const metricPicks = [...lines.values()].filter((p) => p.scope !== "match" || (p.samples.home && p.samples.away && hasBothMarketAverages(m, p.market)))
       .map((p) => {
         const samples = Object.values(p.samples);
         return { ...p, pct: Math.round(100 * samples.reduce((acc, x) => acc + x.hits / x.games, 0) / samples.length),
@@ -700,6 +713,7 @@
 
   function statsHighlightsHtml(m, picks = statHighlights(m)) {
     return `<div class="picks stat-highlights"><div class="picks-head"><span>${hf.type ? esc(marketName(hf.type)) : "Top stats highlights"}</span></div>
+      ${picks.some((p) => p.fallback) ? `<div class="sug-reason">Match total unavailable: both teams need data. Showing team-only lines instead.</div>` : ""}
       ${picks.length ? picks.map((p) => {
         const stat = metricAverages[p.market];
         const avgs = ["home", "away"].map((side) => stat ? m.form?.[side]?.[stat] : p.market === "first_half_goals" ? (() => {
