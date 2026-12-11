@@ -346,6 +346,8 @@ def market_samples(rows_h: list[dict], rows_a: list[dict]) -> dict:
             "goals_match": lambda r: r["total"], "goals_team": lambda r: r["gf"],
             "corners_match": lambda r: r["m"].get("corners"),
             "corners_team": lambda r: r["t"].get("corners"),
+            "cards_match": lambda r: r["m"].get("cards"),
+            "cards_team": lambda r: r["t"].get("cards"),
             "first_half_goals_match": lambda r: r.get("ht_total"),
             "shots_on_target_match": lambda r: r["m"].get("sot"),
             "shots_on_target_team": lambda r: r["t"].get("sot"),

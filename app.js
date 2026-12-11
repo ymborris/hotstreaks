@@ -270,6 +270,7 @@
     finally { homeRunsLoading = false; }
   }
   const lineOptions = {
+    cards: { match: [2.5, 3.5, 4.5, 5.5, 6.5], team: [0.5, 1.5, 2.5, 3.5] },
     goals: { match: [0.5, 1.5, 2.5, 3.5, 4.5], team: [0.5, 1.5, 2.5, 3.5] },
     corners: { match: [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], team: [2.5, 3.5, 4.5, 5.5, 6.5, 7.5] },
     shots_on_target: { match: [4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], team: [1.5, 2.5, 3.5, 4.5, 5.5, 6.5] },
