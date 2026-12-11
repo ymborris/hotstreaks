@@ -1353,9 +1353,9 @@
   function homeTopThree(m) {
     const reviewed = sugCache.get(m.key);
     const busy = homeRankingBusy.has(m.key);
-    const items = (reviewed?.items || []).filter((p) => !p.role && !p.local);
+    const items = (reviewed?.items || []).filter((p) => !p.role && !p.local && p.verdict === "BACK");
     const best = items.slice().sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
-    return `${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "MODEL ONLY" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : " · no odds estimate"}</small></li>`).join("")}</ol>` : `<div class="no-picks">${esc(reviewStatus(m))}</div>`}
+    return `${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "MODEL ONLY" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : " · no odds estimate"}</small></li>`).join("")}</ol>` : `<div class="no-picks">${esc(reviewed?.complete ? "No picks backed by AI." : reviewStatus(m))}</div>`}
       ${contextNotice(m)}
       ${busy ? `<small>AI review in progress…</small>` : ""}
       ${(!reviewed?.complete && (localSuggestions(m).length || pairFor(m).opt || pairFor(m).safe)) ? `<button type="button" class="chip home-rank-button" data-home-rank="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Reviewing…" : homeRankingTried.has(m.key) ? "Retry AI review" : "Review with AI"}</button>` : ""}`;
@@ -1391,7 +1391,7 @@
     bits.push("Candidate lines (only assess these): " + lines.map((s, i) => `${s.id ?? i + 1}. ${s.market}: ${s.pick} — ${s.reason}`).join("; "));
     return `Assess these match picks using the evidence below. Do not invent data, odds, or new lines. `
       + `Do not treat unpublished lineups or referee assignments as evidence against a pick; cite an available fact or the sample.\n${bits.join(" ")}\n`
-      + `Rank the three best supported options first; then review any remaining candidates. Return one entry per candidate, including both Optimistic and Safe lanes when provided. Cite available match context where relevant. `
+      + `Rank BACK options first; do not treat DOWNGRADE or AVOID as recommended; then review any remaining candidates. Return one entry per candidate, including both Optimistic and Safe lanes when provided. Cite available match context where relevant. `
       + `Reply only JSON: {"suggestions":[{"id":1,"verdict":"BACK|DOWNGRADE|AVOID","reason":"<max 18 words>"}]}`;
   }
 
@@ -1444,25 +1444,29 @@
       if (!candidates.length) return [];
       const reviews = new Map();
       if (hit && Date.now() - hit.at < 10 * 60e3) hit.items.forEach((item, i) => {
-        if (!item.local && candidates[i]?.pick === item.pick) reviews.set(i + 1, item);
+        if (!item.local && candidates[i]?.pick === item.pick) reviews.set(candidates.findIndex((p) => p.pick.trim().toLowerCase() === item.pick.trim().toLowerCase()) + 1, item);
       });
-      const remaining = () => candidates.map((pick, i) => ({ ...pick, id: i + 1 })).filter((pick) => !reviews.has(pick.id));
+      const keyOf = (pick) => pick.pick.trim().toLowerCase();
+      const ids = new Map();
+      candidates.forEach((pick, i) => { if (!ids.has(keyOf(pick))) ids.set(keyOf(pick), i + 1); });
+      const idFor = (pick) => ids.get(keyOf(pick));
+      const remaining = () => candidates.flatMap((pick, i) => idFor(pick) === i + 1 && !reviews.has(i + 1) ? [{ ...pick, id: i + 1 }] : []);
       try {
         await loadContext(m);
         if (remaining().length) await AI.fanout(() => buildSugPrompt(m, remaining()), 1, () => null, (parsed) => {
           for (const review of parsed?.suggestions || []) {
-            if (review.id >= 1 && review.id <= candidates.length && review.reason.trim() && !reviews.has(review.id)) {
+            if (candidates[review.id - 1] && idFor(candidates[review.id - 1]) === review.id && review.reason.trim() && !reviews.has(review.id)) {
               reviews.set(review.id, { ...review, rank: reviews.size });
             }
           }
-          return reviews.size === candidates.length;
+          return reviews.size === ids.size;
         });
       } catch { /* explicit unavailable state for any remaining lines */ }
-      const items = candidates.map((s, i) => {
-        const review = reviews.get(i + 1);
+      const items = candidates.map((s) => {
+        const review = reviews.get(idFor(s));
         return review ? { ...s, local: false, rank: review.rank, reason: review.reason, verdict: review.verdict } : s;
       });
-      sugCache.set(requestKey, { at: Date.now(), items, complete: reviews.size === candidates.length });
+      sugCache.set(requestKey, { at: Date.now(), items, complete: reviews.size === ids.size });
       return items;
     })();
     pendingSuggestions.set(requestKey, promise);
@@ -1470,8 +1474,8 @@
   }
 
   function rankedSuggestions(items, loading = false) {
-    const ranked = (items || []).filter((p) => !p.role && !p.local).sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
-    if (!ranked.length) return `<p class="ot-note">${loading ? "Reviewing with AI…" : "No AI-reviewed recommendations available."}</p>`;
+    const ranked = (items || []).filter((p) => !p.role && !p.local && p.verdict === "BACK").sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
+    if (!ranked.length) return `<p class="ot-note">${loading ? "Reviewing with AI…" : "No picks backed by AI."}</p>`;
     return `${loading ? `<p class="ot-note">Checking AI providers…</p>` : ""}
       <ol class="ai-ranking">${ranked.map((s) => `<li class="sug-card"><strong>${esc(s.pick)}</strong>
       ${s.odds ? `<b>${appx(s.odds)}</b>` : ""}<div class="sug-reason">${s.local ? "Model only" : `AI reviewed · ${esc(s.verdict)}`} · ${esc(s.reason)}</div></li>`).join("")}</ol>`;
