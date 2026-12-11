@@ -722,9 +722,9 @@
       <div class="mcard-top">${lgTag}<span>${esc(m.kickoffLabel)}</span>
         <span class="cd" data-ts="${m.ts}">${cdText(m.ts)}</span></div>
       <div class="mcard-teams">
-        <div class="tm"><b>${esc(m.home.name)}</b><div class="form-dots">${formDots(m.home.form)}</div></div>
+        <div class="tm"><b>${esc(m.home.name)}</b><div class="form-dots">${formDots(m.home.form)}</div><span class="team-bar-key home" aria-hidden="true"></span></div>
         <span class="vs">VS</span>
-        <div class="tm away"><b>${esc(m.away.name)}</b><div class="form-dots">${formDots(m.away.form, true)}</div></div>
+        <div class="tm away"><b>${esc(m.away.name)}</b><div class="form-dots">${formDots(m.away.form, true)}</div><span class="team-bar-key away" aria-hidden="true"></span></div>
       </div>
       ${statsHighlightsHtml(m)}
       <button class="open-outlook">View match outlook →</button>

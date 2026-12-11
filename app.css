@@ -658,8 +658,8 @@
 .cmp-row .cr-top .lbl { color: var(--text); font-weight: 600; }
 .cmp-row .cr-top .vals .hv { color: #4dffb8; }
 .cmp-row .cr-top .vals .av { color: #7ec9ff; }
-.cr-bars .bar.h i { background: linear-gradient(90deg, #2fe08a, #7dffc4); box-shadow: 0 0 8px rgba(47, 224, 138, 0.45); }
-.cr-bars .bar.a i { background: linear-gradient(90deg, #38b6ff, #8ad4ff); box-shadow: 0 0 8px rgba(56, 182, 255, 0.45); }
+.cr-bars .bar.h i { background: var(--comparison-home); box-shadow: 0 0 8px rgba(47, 224, 138, 0.45); }
+.cr-bars .bar.a i { background: var(--comparison-away); box-shadow: 0 0 8px rgba(56, 182, 255, 0.45); }
 
 /* provider rows: unlinked keyed providers stay visible with a key link */
 .prov-row a.st { text-decoration: none; }
@@ -832,3 +832,14 @@
 .outlook-ai-toggle { margin: 0 auto 16px; max-width: 780px; padding-inline: 14px; }
 .outlook-ai-toggle summary { width: fit-content; cursor: pointer; }
 @media (min-width: 1000px) { .outlook-ai-toggle { max-width: none; } }
+
+:root {
+  --comparison-home: linear-gradient(90deg, #2fe08a, #7dffc4);
+  --comparison-away: linear-gradient(90deg, #38b6ff, #8ad4ff);
+}
+.team-bar-key { display: block; width: 24px; height: 3px; margin-top: 3px; border-radius: 99px; }
+.team-bar-key.home { background: var(--comparison-home); }
+.team-bar-key.away { background: var(--comparison-away); margin-left: auto; }
+@media (min-width: 1000px) {
+  #homeFeed .stat-highlight .cr-bars .bar { height: 7px; }
+}
