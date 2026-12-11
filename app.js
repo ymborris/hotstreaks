@@ -651,9 +651,9 @@
           ${picks}
           ${notes.map((note) => `<div class="pair-lane"><small>STREAK SIGNAL · NO ODDS</small><div>${esc(note)}</div></div>`).join("")}
         </div>
-        <details class="home-card-top3" data-home-suggestions ${homeExpanded.has(m.key) ? "open" : ""}>
+        ${homeDesktop.matches ? `<section class="home-card-top3"><div class="picks" data-home-top3><div class="picks-head">Top 3 suggestions</div>${homeTopThree(m)}</div></section>` : `<details class="home-card-top3" data-home-suggestions ${homeExpanded.has(m.key) ? "open" : ""}>
           <summary>Top 3 suggestions</summary><div class="picks" data-home-top3>${homeTopThree(m)}</div>
-        </details>
+        </details>`}
       </div>
       ${hf.type ? `<div class="home-card-market">${homeMarketPanel(m)}</div>` : ""}
       <button class="open-outlook">View match outlook →</button>
@@ -1264,6 +1264,7 @@
   const homeRankingBusy = new Set();
   const homeRankingTried = new Set();
   const homeExpanded = new Set();
+  const homeDesktop = window.matchMedia("(min-width: 1000px)");
   const homeContextChecks = new Set();
   function homeTopThree(m) {
     const reviewed = sugCache.get(m.key);
@@ -2329,7 +2330,7 @@
         const refresh = () => {
           const card = [...$("homeFeed").querySelectorAll(".mcard")].find((el) => el.dataset.open === m.key);
           const panel = card?.querySelector("[data-home-top3]");
-          if (panel) panel.innerHTML = homeTopThree(m);
+          if (panel) panel.innerHTML = (homeDesktop.matches ? `<div class="picks-head">Top 3 suggestions</div>` : "") + homeTopThree(m);
         };
         homeRankingBusy.add(m.key);
         refresh();
@@ -2462,6 +2463,7 @@
     renderSportChips();
     renderHomeFilters();
     bindHomeFilters();
+    homeDesktop.addEventListener("change", () => { if (allCards.length) renderHome(); });
     bindNav();
     badge();
     loadFeed();
