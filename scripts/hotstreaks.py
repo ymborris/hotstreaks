@@ -360,6 +360,33 @@ def tree_fixtures(payload: dict, only_ids: set | None = None) -> list[dict]:
     return out
 
 
+def fotmob_scoring_appearances(content: dict) -> dict:
+    """Only use known appearances and explicitly reported goals."""
+    out = {}
+    lineup = content.get("lineup") or {}
+    player_stats = content.get("playerStats") or {}
+    for side, team_key in (("h", "homeTeam"), ("a", "awayTeam")):
+        team = lineup.get(team_key) or {}
+        players = {}
+        for entry in (team.get("starters") or []) + (team.get("subs") or []):
+            pid = entry.get("id") or entry.get("playerId")
+            details = player_stats.get(str(pid)) or {}
+            name = details.get("name") or entry.get("name")
+            stats = {}
+            for group in details.get("stats") or []:
+                values = group.get("stats") or {}
+                for stat in values.values() if isinstance(values, dict) else values:
+                    value = stat.get("stat") or {}
+                    if isinstance(value, dict):
+                        stats[stat.get("key")] = num(value.get("value"))
+            goals = stats.get("goals")
+            if pid and isinstance(name, str) and name and (stats.get("minutes_played") or 0) > 0 and goals is not None:
+                players[f"fotmob:{pid}"] = {"name": name, "scored": int(goals > 0)}
+        if players:
+            out[side] = players
+    return out
+
+
 def parse_details(match_id: int) -> dict | None:
     """Match stats -> {'ht': [h,a]|None, 'stt': {'h': {...}, 'a': {...}}}"""
     d = http_json(f"{BASE}/api/data/matchDetails?matchId={match_id}")
@@ -373,7 +400,7 @@ def parse_details(match_id: int) -> dict | None:
     flat: dict[str, list] = {}
     for g in groups:
         for s in g.get("stats") or []:
-            key = STAT_KEYS.get(s.get("title") or "")
+            key = "goal_kicks" if s.get("key") in {"goal_kicks", "goalKicks"} else STAT_KEYS.get(s.get("title") or "")
             vals = s.get("stats")
             if key and isinstance(vals, list) and len(vals) == 2:
                 flat[key] = vals
@@ -382,7 +409,12 @@ def parse_details(match_id: int) -> dict | None:
         v = flat.get(k)
         if not v:
             return None
-        got = num(v[idx])
+        raw = v[idx]
+        if isinstance(raw, dict):
+            raw = raw.get("value")
+        got = num(raw)
+        if k == "goal_kicks" and (not isinstance(got, int) or got < 0):
+            return None
         if k == "poss" and isinstance(got, float):
             got = round(got, 1)
         return got
@@ -410,7 +442,7 @@ def parse_details(match_id: int) -> dict | None:
 
     if ht is None and all(v is None for v in h_stats.values()):
         return None
-    return {"ht": ht, "stt": {"h": h_stats, "a": a_stats}}
+    return {"ht": ht, "stt": {"h": h_stats, "a": a_stats}, "players": fotmob_scoring_appearances(content)}
 
 
 def parse_venue(match_id: int) -> str | None:
@@ -495,6 +527,7 @@ def make_record(f: dict, det: dict | None) -> dict:
         "id": f["id"], "lg": f["lg"], "ctry": f["ctry"], "date": f["date"],
         "utc": f["utc"], "h": f["h"], "a": f["a"], "sc": f["sc"],
         "ht": det.get("ht"), "stt": det.get("stt"),
+        **({"players": det["players"]} if det.get("players") else {}),
     }
 
 
@@ -731,7 +764,7 @@ def build_rows(matches: dict[int, dict]) -> dict[int, dict]:
             o = {k: (as_.get(k) if side == "h" else hs.get(k)) for k in STAT_KEYS.values()}
             both = {k: (None if (t[k] is None or o[k] is None) else t[k] + o[k])
                     for k in STAT_KEYS.values()}
-            if ht and len(ht) == 2:
+            if ht and len(ht) == 2 and all(isinstance(n, int) and n >= 0 for n in ht):
                 ht_t, ht_o = (ht[0], ht[1]) if side == "h" else (ht[1], ht[0])
             else:
                 ht_t = ht_o = None
@@ -745,6 +778,8 @@ def build_rows(matches: dict[int, dict]) -> dict[int, dict]:
                 "res": "W" if gf > ga else ("L" if gf < ga else "D"),
                 "score": f"{gf}-{ga}", "total": gf + ga,
                 "ht_total": (None if ht_t is None else ht_t + ht_o),
+                "ht_diff": None if ht_t is None else ht_t - ht_o,
+                "players": (m.get("players") or {}).get(side, {}),
                 "ht_score": (None if ht_t is None else f"{ht_t}-{ht_o}"),
                 "t": t, "o": o, "m": both,
                 "has_stats": any(v is not None for v in t.values()),
