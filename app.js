@@ -631,6 +631,7 @@
           ${starBtn(m, p, "star-btn")}
           <span class="pl-odds">${odds}</span>
         </div>
+        <div class="sug-reason" data-pair-review="${role}">${pairReviewText(m, role)}</div>
         <div class="cr-bars"><span class="bar ${role === "opt" ? "h" : "a"}">
           <i style="width:${Math.min(100, p.confidence || 0)}%"></i></span></div>
       </div>`;
@@ -728,7 +729,7 @@
       feed.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Match</th><th>Kickoff</th><th>${esc(marketName(hf.type) || "Picks")}</th></tr></thead><tbody>${cards.map((c) => {
         const { opt, safe, optOdds } = pairFor(c);
         const lines = [opt && `Optimistic: ${lbl(opt, c)} ${appx(optOdds)}`, safe && `Safe: ${lbl(safe, c)} ${appx(safe.safeOdds)}`, ...lossNotes(c)].filter(Boolean);
-        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${hf.type ? homeMarketPanel(c) : lines.map(esc).join("<br>") || "—"}</td></tr>`;
+        return `<tr><td><button class="chip" data-open="${esc(c.key)}">${esc(c.home.name)} vs ${esc(c.away.name)}</button><br>${esc(c.league)}</td><td>${esc(c.kickoffLabel)}${isUpcoming(c, now) ? "" : " · Started"}</td><td>${hf.type ? homeMarketPanel(c) : (lines.map(esc).join("<br>") || "—") + contextNotice(c)}</td></tr>`;
       }).join("")}</tbody></table></div>`;
     } else if (hf.sort !== "kickoff") {
       feed.innerHTML = cards.map(matchCard).join("");
@@ -755,6 +756,7 @@
       ? `${cards.length} matches · ${withPicks} with AI picks · ${genTxt}`
       : `AI match picks · kickoffs WAT`;
     tickCountdowns();
+    scheduleHomeChecks(cards);
     const next = (hf.status === "started" ? scope : cards).reduce((earliest, c) =>
       isUpcoming(c, now) ? Math.min(earliest, c.ts) : earliest, Infinity);
     const refresh = hf.when === "custom" && hf.status !== "started" ? Math.min(next, now + 30) : next;
@@ -807,7 +809,7 @@
       <div class="hp-rank">${i + 1}</div>
       <div>
         <div class="hp-label">${tag}${esc(lbl(p, m))}</div>
-        <div class="hp-why">${esc(why)}${p.team ? ` · ${esc(p.team)}` : ""}${p.starred ? " · ★ live streak" : ""}</div>
+        <div class="hp-why" data-outlook-pair="${role}">${pairReviewText(m, role)}</div><div class="hp-why">${esc(why)}${p.team ? ` · ${esc(p.team)}` : ""}${p.starred ? " · ★ live streak" : ""}</div>
       </div>
       <div class="hp-right" style="display:flex;align-items:center;gap:10px">
         <div>
@@ -875,6 +877,9 @@
     $("outlookTop3").innerHTML = rankedSuggestions(localSuggestions(m), true);
     const review = loadAiSuggestions(m).then((items) => {
       if (current?.key === m.key && $("outlookTop3")) $("outlookTop3").innerHTML = rankedSuggestions(items);
+      if (current?.key === m.key) document.querySelectorAll("[data-outlook-pair]").forEach((el) => {
+        el.innerHTML = pairReviewText(m, el.dataset.outlookPair);
+      });
     });
     // cached analysis for today shows instantly; otherwise generate now.
     // Build the prompt only after the shared context request has settled.
@@ -1266,14 +1271,89 @@
   const homeExpanded = new Set();
   const homeDesktop = window.matchMedia("(min-width: 1000px)");
   const homeContextChecks = new Set();
+  const autoReviewed = new Set();
+  let contextQueue = [];
+  let rankingQueue = [];
+  let contextWorkers = 0;
+  let rankingWorker = false;
+  let rankingObserver;
+
+  function pairReviewText(m, role) {
+    const item = sugCache.get(m.key)?.items.find((p) => p.role === role && !p.local);
+    return item ? `AI ${esc(item.verdict)} · ${esc(item.reason)}` : "Model only";
+  }
+
+  function refreshHomeReview(m) {
+    const card = [...$("homeFeed").querySelectorAll(".mcard")].find((el) => el.dataset.open === m.key);
+    const panel = card?.querySelector("[data-home-top3]");
+    if (!panel) return;
+    panel.innerHTML = (homeDesktop.matches ? `<div class="picks-head">Top 3 suggestions</div>` : "") + homeTopThree(m);
+    card.querySelectorAll("[data-pair-review]").forEach((el) => { el.innerHTML = pairReviewText(m, el.dataset.pairReview); });
+  }
+
+  function scheduleHomeChecks(cards) {
+    contextQueue = cards.filter((m) => m.sport === "football" && !getContext(m) && !homeContextChecks.has(m.key));
+    while (contextWorkers < 3 && contextQueue.length) runContextWorker();
+    rankingObserver?.disconnect();
+    rankingQueue = [];
+    if (!("IntersectionObserver" in window)) return;
+    const matches = new Map(cards.map((m) => [m.key, m]));
+    const observer = new IntersectionObserver((entries) => {
+      if (observer !== rankingObserver) return;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const m = matches.get(entry.target.dataset.open);
+        observer.unobserve(entry.target);
+        if (m && !autoReviewed.has(m.key)) rankingQueue.push(m);
+      }
+      runRankingWorker();
+    });
+    rankingObserver = observer;
+    $("homeFeed").querySelectorAll(".mcard").forEach((el) => observer.observe(el));
+  }
+
+  async function runContextWorker() {
+    contextWorkers++;
+    try {
+      while (contextQueue.length) {
+        const m = contextQueue.shift();
+        if (getContext(m) || homeContextChecks.has(m.key)) continue;
+        homeContextChecks.add(m.key);
+        document.querySelectorAll("[data-context-receipt]").forEach((el) => {
+          if (el.dataset.contextReceipt === m.key) el.textContent = "Checking match context…";
+        });
+        try { await loadContext(m); } finally { homeContextChecks.delete(m.key); }
+      }
+    } finally { contextWorkers--; }
+  }
+
+  async function runRankingWorker() {
+    if (rankingWorker) return;
+    rankingWorker = true;
+    try {
+      while (rankingQueue.length && $("view-home").classList.contains("on")) {
+        const m = rankingQueue.shift();
+        if (autoReviewed.has(m.key) || homeRankingBusy.has(m.key)) continue;
+        if (!localSuggestions(m).length && !pairFor(m).safe && !pairFor(m).opt) continue;
+        autoReviewed.add(m.key);
+        homeRankingBusy.add(m.key);
+        refreshHomeReview(m);
+        try { await loadAiSuggestions(m); } finally {
+          homeRankingBusy.delete(m.key); homeRankingTried.add(m.key); refreshHomeReview(m);
+        }
+      }
+    } finally { rankingWorker = false; }
+  }
+
   function homeTopThree(m) {
     const reviewed = sugCache.get(m.key);
     const busy = homeRankingBusy.has(m.key);
-    const items = reviewed?.items || localSuggestions(m);
+    const items = reviewed?.items.filter((p) => !p.role) || localSuggestions(m);
     const best = items.slice().sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
     return `${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "MODEL ONLY" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : " · no odds estimate"}</small></li>`).join("")}</ol>` : `<div class="no-picks">Not enough data for suggestions.</div>`}
       ${contextNotice(m)}
-      ${best.some((p) => p.local) ? `<button type="button" class="chip home-rank-button" data-home-rank="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Reviewing…" : homeRankingTried.has(m.key) ? "Retry AI review" : "Review with AI"}</button>` : ""}`;
+      ${busy ? `<small>AI review in progress…</small>` : ""}
+      ${(best.some((p) => p.local) || reviewed?.items.some((p) => p.role && p.local)) ? `<button type="button" class="chip home-rank-button" data-home-rank="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Reviewing…" : homeRankingTried.has(m.key) ? "Retry AI review" : "Review with AI"}</button>` : ""}`;
   }
 
   function homeCandidate(m) {
@@ -1306,7 +1386,7 @@
     bits.push("Candidate lines (only assess these): " + lines.map((s, i) => `${i + 1}. ${s.market}: ${s.pick} — ${s.reason}`).join("; "));
     return `Assess these match picks using the evidence below. Do not invent data, odds, or new lines. `
       + `Do not treat unpublished lineups or referee assignments as evidence against a pick; cite an available fact or the sample.\n${bits.join(" ")}\n`
-      + `Rank the three best supported options first; then review any remaining candidates. Return one entry per candidate. `
+      + `Rank the three best supported options first; then review any remaining candidates. Return one entry per candidate, including both Optimistic and Safe lanes when provided. Cite available match context where relevant. `
       + `Reply only JSON: {"suggestions":[{"id":1,"verdict":"BACK|DOWNGRADE|AVOID","reason":"<max 18 words>"}]}`;
   }
 
@@ -1350,7 +1430,12 @@
     if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.items;
     if (pendingSuggestions.has(requestKey)) return pendingSuggestions.get(requestKey);
     const promise = (async () => {
-      const candidates = selected ? [selected] : localSuggestions(m);
+      const pair = selected ? null : pairFor(m);
+      const candidates = selected ? [selected] : [...localSuggestions(m), ...[["opt", pair.opt], ["safe", pair.safe]].flatMap(([role, p]) => p ? [{
+        role, market: role === "opt" ? "Optimistic lane" : "Safe lane", pick: lbl(p, m), local: true,
+        pct: p.confidence, odds: role === "opt" ? pair.optOdds : p.safeOdds,
+        reason: `${p.hits ?? "—"}/${p.games ?? "—"} sampled matches · ${p.confidence}% model estimate`,
+      }] : [])];
       if (!candidates.length) return [];
       let reviews = [];
       try {
@@ -1372,7 +1457,7 @@
   }
 
   function rankedSuggestions(items, loading = false) {
-    const ranked = (items || []).slice().sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
+    const ranked = (items || []).filter((p) => !p.role).sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
     if (!ranked.length) return `<p class="ot-note">Not enough stored evidence for recommendations.</p>`;
     return `${loading ? `<p class="ot-note">Checking AI providers. Showing model picks while the review loads.</p>` : ""}
       <ol class="ai-ranking">${ranked.map((s) => `<li class="sug-card"><strong>${esc(s.pick)}</strong>
@@ -1385,7 +1470,7 @@
     if (!box || !m) return;
     const paint = (items, loading) => {
       if (!current || current.key !== m.key) return;
-      const rows = (items || []).slice()
+      const rows = (items || []).filter((p) => !p.role)
         .sort((a, b) => SUG_MARKETS.indexOf(a.market) - SUG_MARKETS.indexOf(b.market))
         .map((s) => `
         <div class="sug-card">
@@ -2327,11 +2412,7 @@
       if (rank) {
         const m = allCards.find((c) => c.key === rank.dataset.homeRank);
         if (!m || homeRankingBusy.has(m.key)) return;
-        const refresh = () => {
-          const card = [...$("homeFeed").querySelectorAll(".mcard")].find((el) => el.dataset.open === m.key);
-          const panel = card?.querySelector("[data-home-top3]");
-          if (panel) panel.innerHTML = (homeDesktop.matches ? `<div class="picks-head">Top 3 suggestions</div>` : "") + homeTopThree(m);
-        };
+        const refresh = () => refreshHomeReview(m);
         homeRankingBusy.add(m.key);
         refresh();
         loadAiSuggestions(m, true).finally(() => { homeRankingBusy.delete(m.key); homeRankingTried.add(m.key); refresh(); });
