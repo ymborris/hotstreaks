@@ -1278,9 +1278,14 @@
   let rankingWorker = false;
   let rankingObserver;
 
+  function reviewStatus(m) {
+    return homeRankingBusy.has(m.key) || pendingSuggestions.has(m.key) ? "Reviewing with AI…"
+      : sugCache.has(m.key) || homeRankingTried.has(m.key) ? "AI review unavailable · model estimate only" : "AI review pending · model estimate only";
+  }
+
   function pairReviewText(m, role) {
     const item = sugCache.get(m.key)?.items.find((p) => p.role === role && !p.local);
-    return item ? `AI ${esc(item.verdict)} · ${esc(item.reason)}` : "Model only";
+    return item ? `AI ${esc(item.verdict)} · ${esc(item.reason)}` : reviewStatus(m);
   }
 
   function refreshHomeReview(m) {
@@ -1348,12 +1353,12 @@
   function homeTopThree(m) {
     const reviewed = sugCache.get(m.key);
     const busy = homeRankingBusy.has(m.key);
-    const items = reviewed?.items.filter((p) => !p.role) || localSuggestions(m);
+    const items = (reviewed?.items || []).filter((p) => !p.role && !p.local);
     const best = items.slice().sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
-    return `${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "MODEL ONLY" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : " · no odds estimate"}</small></li>`).join("")}</ol>` : `<div class="no-picks">Not enough data for suggestions.</div>`}
+    return `${best.length ? `<ol class="home-top3-list">${best.map((p) => `<li><span>${esc(p.pick)}</span><small>${p.local ? "MODEL ONLY" : "AI reviewed"}${p.odds ? ` · ${appx(p.odds)}` : " · no odds estimate"}</small></li>`).join("")}</ol>` : `<div class="no-picks">${esc(reviewStatus(m))}</div>`}
       ${contextNotice(m)}
       ${busy ? `<small>AI review in progress…</small>` : ""}
-      ${(best.some((p) => p.local) || reviewed?.items.some((p) => p.role && p.local)) ? `<button type="button" class="chip home-rank-button" data-home-rank="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Reviewing…" : homeRankingTried.has(m.key) ? "Retry AI review" : "Review with AI"}</button>` : ""}`;
+      ${(!reviewed?.complete && (localSuggestions(m).length || pairFor(m).opt || pairFor(m).safe)) ? `<button type="button" class="chip home-rank-button" data-home-rank="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Reviewing…" : homeRankingTried.has(m.key) ? "Retry AI review" : "Review with AI"}</button>` : ""}`;
   }
 
   function homeCandidate(m) {
@@ -1375,7 +1380,7 @@
     return `<div class="pair-lane"><small>${esc(marketName(market))}${item ? (item.local ? " · MODEL ONLY" : ` · AI REVIEW · ${esc(item.verdict)}`) : ""}</small>
       ${item ? `<div><b>${esc(item.pick)}</b>${item.odds ? ` ${appx(item.odds)}` : ""}</div><div class="sug-reason">${esc(item.reason)}</div>` : `<div class="sug-reason">${esc(noData)}</div>`}
       ${item ? contextNotice(m) : ""}
-      ${m.sport === "football" && model && (!fresh || item?.local) ? `<button class="chip" data-home-analyze="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Checking match context…" : fresh ? "Retry AI review" : "Review with AI"}</button>` : ""}</div>`;
+      ${model && (!fresh || item?.local) ? `<button class="chip" data-home-analyze="${esc(m.key)}" ${busy ? "disabled" : ""}>${busy ? "Checking match context…" : fresh ? "Retry AI review" : "Review with AI"}</button>` : ""}</div>`;
   }
 
   function buildSugPrompt(m, lines) {
@@ -1383,7 +1388,7 @@
     const bits = [`Match: ${m.home.name} vs ${m.away.name} — ${m.league}, ${m.kickoffLabel} WAT.`];
     bits.push(...contextEvidence(ctx));
     if (m.home.form || m.away.form) bits.push(`Recent form: ${m.home.name} ${m.home.form || "unavailable"}; ${m.away.name} ${m.away.form || "unavailable"}.`);
-    bits.push("Candidate lines (only assess these): " + lines.map((s, i) => `${i + 1}. ${s.market}: ${s.pick} — ${s.reason}`).join("; "));
+    bits.push("Candidate lines (only assess these): " + lines.map((s, i) => `${s.id ?? i + 1}. ${s.market}: ${s.pick} — ${s.reason}`).join("; "));
     return `Assess these match picks using the evidence below. Do not invent data, odds, or new lines. `
       + `Do not treat unpublished lineups or referee assignments as evidence against a pick; cite an available fact or the sample.\n${bits.join(" ")}\n`
       + `Rank the three best supported options first; then review any remaining candidates. Return one entry per candidate, including both Optimistic and Safe lanes when provided. Cite available match context where relevant. `
@@ -1427,7 +1432,7 @@
   async function loadAiSuggestions(m, force, selected) {
     const requestKey = selected ? JSON.stringify([m.key, selected.market, selected.pick]) : m.key;
     const hit = sugCache.get(requestKey);
-    if (!force && hit && Date.now() - hit.at < 10 * 60e3) return hit.items;
+    if (!force && hit?.complete && Date.now() - hit.at < 10 * 60e3) return hit.items;
     if (pendingSuggestions.has(requestKey)) return pendingSuggestions.get(requestKey);
     const promise = (async () => {
       const pair = selected ? null : pairFor(m);
@@ -1437,19 +1442,27 @@
         reason: `${p.hits ?? "—"}/${p.games ?? "—"} sampled matches · ${p.confidence}% model estimate`,
       }] : [])];
       if (!candidates.length) return [];
-      let reviews = [];
+      const reviews = new Map();
+      if (hit && Date.now() - hit.at < 10 * 60e3) hit.items.forEach((item, i) => {
+        if (!item.local && candidates[i]?.pick === item.pick) reviews.set(i + 1, item);
+      });
+      const remaining = () => candidates.map((pick, i) => ({ ...pick, id: i + 1 })).filter((pick) => !reviews.has(pick.id));
       try {
         await loadContext(m);
-        const res = await AI.fanout(buildSugPrompt(m, candidates), 1, () => null, (parsed) =>
-          parsed?.suggestions?.some((r) => r.id >= 1 && r.id <= candidates.length && r.reason));
-        reviews = (res.results || []).flatMap((r) => r.parsed?.suggestions || []);
-      } catch { /* keep the clearly labelled model-only picks */ }
+        if (remaining().length) await AI.fanout(() => buildSugPrompt(m, remaining()), 1, () => null, (parsed) => {
+          for (const review of parsed?.suggestions || []) {
+            if (review.id >= 1 && review.id <= candidates.length && review.reason.trim() && !reviews.has(review.id)) {
+              reviews.set(review.id, { ...review, rank: reviews.size });
+            }
+          }
+          return reviews.size === candidates.length;
+        });
+      } catch { /* explicit unavailable state for any remaining lines */ }
       const items = candidates.map((s, i) => {
-        const rank = reviews.findIndex((r) => r.id === i + 1 && r.reason);
-        const review = reviews[rank];
-        return review ? { ...s, local: false, rank, reason: review.reason, verdict: review.verdict } : s;
+        const review = reviews.get(i + 1);
+        return review ? { ...s, local: false, rank: review.rank, reason: review.reason, verdict: review.verdict } : s;
       });
-      if (items.some((s) => !s.local)) sugCache.set(requestKey, { at: Date.now(), items });
+      sugCache.set(requestKey, { at: Date.now(), items, complete: reviews.size === candidates.length });
       return items;
     })();
     pendingSuggestions.set(requestKey, promise);
@@ -1457,9 +1470,9 @@
   }
 
   function rankedSuggestions(items, loading = false) {
-    const ranked = (items || []).filter((p) => !p.role).sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
-    if (!ranked.length) return `<p class="ot-note">Not enough stored evidence for recommendations.</p>`;
-    return `${loading ? `<p class="ot-note">Checking AI providers. Showing model picks while the review loads.</p>` : ""}
+    const ranked = (items || []).filter((p) => !p.role && !p.local).sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.pct - a.pct).slice(0, 3);
+    if (!ranked.length) return `<p class="ot-note">${loading ? "Reviewing with AI…" : "No AI-reviewed recommendations available."}</p>`;
+    return `${loading ? `<p class="ot-note">Checking AI providers…</p>` : ""}
       <ol class="ai-ranking">${ranked.map((s) => `<li class="sug-card"><strong>${esc(s.pick)}</strong>
       ${s.odds ? `<b>${appx(s.odds)}</b>` : ""}<div class="sug-reason">${s.local ? "Model only" : `AI reviewed · ${esc(s.verdict)}`} · ${esc(s.reason)}</div></li>`).join("")}</ol>`;
   }
@@ -1470,7 +1483,7 @@
     if (!box || !m) return;
     const paint = (items, loading) => {
       if (!current || current.key !== m.key) return;
-      const rows = (items || []).filter((p) => !p.role)
+      const rows = (items || []).filter((p) => !p.role && !p.local)
         .sort((a, b) => SUG_MARKETS.indexOf(a.market) - SUG_MARKETS.indexOf(b.market))
         .map((s) => `
         <div class="sug-card">
@@ -1488,7 +1501,7 @@
           <h4>Top 3 suggested options</h4>
           ${rankedSuggestions(items || localSuggestions(m), loading)}
           <h4>AI suggestions by market</h4>
-          <div class="ot-note">Unreviewed lines stay marked as model-only.</div>
+          <div class="ot-note">Only completed AI reviews appear here.</div>
           ${contextNotice(m)}
           ${loading
             ? `<div class="ai-thinking"><span class="spin"></span> Asking the models for per-market calls…</div>`
@@ -1496,7 +1509,7 @@
         </div>`;
     };
     const cached = sugCache.get(m.key);
-    if (cached && Date.now() - cached.at < 10 * 60e3) { paint(cached.items, false); return; }
+    if (cached?.complete && Date.now() - cached.at < 10 * 60e3) { paint(cached.items, false); return; }
     paint(null, true);
     loadAiSuggestions(m).then((items) => {
       if (current && current.key === m.key) paint(items, false);
@@ -1901,8 +1914,8 @@
 
   function quotaErr() { const e = new Error("quota"); e.quota = true; return e; }
 
-  async function pollinations(prompt, model) {
-    const t = withTimeout(18000);
+  async function pollinations(prompt, model, timeout = 8500) {
+    const t = withTimeout(timeout);
     const looksHtml = (s) => /^<!doctype|^<html/i.test(String(s || "").slice(0, 64));
     // pollinations grades anonymous traffic by referrer — the full site URL
     // gets treated as a real origin (a bare token gets the harshest bucket)
@@ -1947,8 +1960,8 @@
     } finally { t.done(); }
   }
 
-  async function gemini(prompt, key) {
-    const t = withTimeout(25000);
+  async function gemini(prompt, key, timeout = 8500) {
+    const t = withTimeout(timeout);
     try {
       const r = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(key)}`,
@@ -1970,8 +1983,8 @@
     } finally { t.done(); }
   }
 
-  async function openaiCompat(prompt, url, key, model) {
-    const t = withTimeout(25000);
+  async function openaiCompat(prompt, url, key, model, timeout = 8500) {
+    const t = withTimeout(timeout);
     try {
       const r = await fetch(url, {
         method: "POST",
@@ -2016,14 +2029,14 @@
       // llama/qwen were retired and 400 instantly, which is why every visit
       // used to land on the local fallback).
       const list = [
-        { id: "poll:openai-fast", name: "GPT Luna · free", call: (p) => pollinations(p, "openai-fast") },
-        { id: "poll:openai", name: "OpenAI · free", call: (p) => pollinations(p, "openai") },
-        { id: "poll:gptoss", name: "GPT-OSS · free", call: (p) => pollinations(p, "gpt-oss-20b") },
-        { id: "poll:ovh", name: "OVH reasoning · free", call: (p) => pollinations(p, "ovh-reasoning") },
+        { id: "poll:openai-fast", name: "GPT Luna · free", call: (p, ms) => pollinations(p, "openai-fast", ms) },
+        { id: "poll:openai", name: "OpenAI · free", call: (p, ms) => pollinations(p, "openai", ms) },
+        { id: "poll:gptoss", name: "GPT-OSS · free", call: (p, ms) => pollinations(p, "gpt-oss-20b", ms) },
+        { id: "poll:ovh", name: "OVH reasoning · free", call: (p, ms) => pollinations(p, "ovh-reasoning", ms) },
       ];
-      if (k.gemini) list.push({ id: "gemini", name: "Google Gemini", call: (p) => gemini(p, k.gemini) });
-      if (k.groq) list.push({ id: "groq", name: "Groq", call: (p) => openaiCompat(p, "https://api.groq.com/openai/v1/chat/completions", k.groq, "llama-3.3-70b-versatile") });
-      if (k.openrouter) list.push({ id: "openrouter", name: "OpenRouter", call: (p) => openaiCompat(p, "https://openrouter.ai/api/v1/chat/completions", k.openrouter, "meta-llama/llama-3.3-70b-instruct:free") });
+      if (k.gemini) list.push({ id: "gemini", name: "Google Gemini", call: (p, ms) => gemini(p, k.gemini, ms) });
+      if (k.groq) list.push({ id: "groq", name: "Groq", call: (p, ms) => openaiCompat(p, "https://api.groq.com/openai/v1/chat/completions", k.groq, "llama-3.3-70b-versatile", ms) });
+      if (k.openrouter) list.push({ id: "openrouter", name: "OpenRouter", call: (p, ms) => openaiCompat(p, "https://openrouter.ai/api/v1/chat/completions", k.openrouter, "meta-llama/llama-3.3-70b-instruct:free", ms) });
       return list;
     },
 
@@ -2042,32 +2055,21 @@
       const results = [];
       const used = [];
       const failed = [];
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const t0 = Date.now();
-      // Sequential with stagger: the anonymous tier rate-limits BURSTS —
-      // three parallel calls from one IP used to 429 each other instantly.
+      const deadline = Date.now() + 45000;
       for (const p of pool) {
-        if (results.length >= want) break;
-        if (Date.now() - t0 > 45000) break; // hard budget — never hang the panel
-        let ok = false;
-        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-          try {
-            const text = await p.call(prompt);
-            if (text) {
-              const parsed = parseAIJson(text);
-              if (!accept(parsed)) break;
-              results.push({ provider: p.name, parsed });
-              used.push(p.name);
-              ok = true;
-            }
-          } catch (e) {
-            if (e && e.quota && attempt === 0) { await sleep(2400); continue; } // back off, retry once
-            if (e && e.quota) this.cool(p.id, 15 * 60e3);
-            break;
-          }
+        const remaining = deadline - Date.now();
+        if (results.length >= want || remaining <= 0) break;
+        try {
+          const text = await p.call(typeof prompt === "function" ? prompt() : prompt, Math.min(8500, remaining));
+          const parsed = text ? parseAIJson(text) : null;
+          if (parsed && accept(parsed)) {
+            results.push({ provider: p.name, parsed });
+            used.push(p.name);
+          } else failed.push(p.name);
+        } catch (e) {
+          if (e?.quota) this.cool(p.id, 2 * 60e3);
+          failed.push(p.name);
         }
-        if (!ok) failed.push(p.name);
-        if (results.length < want) await sleep(900); // breathe between providers
       }
       if (!results.length) {
         return { local: true,
@@ -2129,7 +2131,7 @@
             : null;
           const suggestions = Array.isArray(o.suggestions)
             ? o.suggestions
-                .filter((x) => x && Number.isInteger(Number(x.id)))
+                .filter((x) => x && Number.isInteger(Number(x.id)) && /^(back|downgrade|avoid)$/i.test(x.verdict || ""))
                 .map((x) => ({
                   id: Number(x.id),
                   verdict: /^(downgrade|avoid|back)$/i.test(String(x.verdict || ""))
