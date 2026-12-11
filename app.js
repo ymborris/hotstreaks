@@ -323,16 +323,18 @@
 
   const lineFilter = { line: "", direction: "", scope: "" };
   function resetLineFilter() { Object.assign(lineFilter, { line: "", direction: "", scope: "" }); }
+  const isIndividualScope = (scope) => scope === "home" || scope === "away";
+  const matchesLineScope = (actual, selected) => !selected || (selected === "individual" ? isIndividualScope(actual) : actual === selected);
   function renderLineFilters() {
     const config = lineOptions[hf.type];
     const sportMarket = marketSport(hf.type) && marketSport(hf.type) !== "football";
     const pool = sportMarket ? homeScope().flatMap((m) => sportCandidates(m, hf.type)) : [];
-    const scoped = pool.filter((p) => !lineFilter.scope || p.scope === lineFilter.scope);
+    const scoped = pool.filter((p) => matchesLineScope(p.scope, lineFilter.scope));
     const levels = [...new Set(scoped.map((p) => p.threshold).filter(Number.isFinite))].sort((a,b) => a-b);
     const options = {
       line: (sportMarket ? levels : (config?.[lineFilter.scope ? "team" : "match"] || [])).map((n) => [n, n]),
       direction: hf.type === "btts" ? [["yes", "Yes"], ["no", "No"]] : [["over", "Over"], ["under", "Under"]],
-      scope: [["match", "Match total"], ["home", "Home team / player"], ["away", "Away team / player"]].filter(([key]) => sportMarket ? pool.some((p) => p.scope === key) : key !== "match"),
+      scope: [["match", "Match total"], ["individual", "Any individual team / player"], ["home", "Home team / player"], ["away", "Away team / player"]].filter(([key]) => sportMarket ? pool.some((p) => matchesLineScope(p.scope, key)) : key !== "match"),
     };
     for (const key of Object.keys(options)) {
       $(`home-${key}-field`).hidden = sportMarket ? (key === "scope" ? !options.scope.length : !levels.length) : !config || (key === "line" && !options.line.length) || (key === "scope" && !config.team);
@@ -662,8 +664,9 @@
   function statHighlights(m) {
     const market = hf.type;
     if (market && lineOptions[market]) {
-      const exact = detailedSuggestion(m, market, { ...lineFilter, lastTen: true });
-      return exact ? [exact] : [];
+      const scopes = lineFilter.scope === "individual" ? ["home", "away"] : [lineFilter.scope];
+      return scopes.map((scope) => detailedSuggestion(m, market, { ...lineFilter, scope, lastTen: true }))
+        .filter(Boolean).sort((a,b) => b.pct - a.pct);
     }
     const selectedScope = market ? (lineFilter.scope || (marketSport(market) === "football" ? "match" : "")) : "";
     const pool = m.sport === "football"
@@ -671,7 +674,7 @@
       : (m.pool || []).map((p) => sportLine(m, p)).filter(Boolean).map((p) => ({ ...p, sample: p.side, text: p.pick }));
     const lines = new Map();
     for (const p of pool) {
-      if (!p.games || p.hits == null || (market && p.market !== market) || (selectedScope && p.scope !== selectedScope)) continue;
+      if (!p.games || p.hits == null || (market && p.market !== market) || !matchesLineScope(p.scope, selectedScope)) continue;
       if (market && lineFilter.direction && p.direction !== lineFilter.direction) continue;
       if (market && lineFilter.line && p.threshold !== +lineFilter.line) continue;
       if (!lines.has(p.text)) lines.set(p.text, { market: p.market, pick: p.text, scope: p.scope, samples: {} });
