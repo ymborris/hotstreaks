@@ -335,6 +335,35 @@
   function resetLineFilter() { Object.assign(lineFilter, { line: "", direction: "", scope: "" }); }
   const isIndividualScope = (scope) => scope === "home" || scope === "away";
   const matchesLineScope = (actual, selected) => !selected || (selected === "individual" ? isIndividualScope(actual) : actual === selected);
+  // Keep native selects mounted: background feed refreshes must not close an
+  // open picker or reset a selection while the user is choosing a line.
+  function syncHomeSelect(el, placeholder, choices, value) {
+    const markup = `<option value="">${esc(placeholder)}</option>` + choices.map(([id, label]) =>
+      `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+    if (el.dataset.options !== markup) {
+      el.innerHTML = markup;
+      el.dataset.options = markup;
+    }
+    if (el.value !== value) el.value = value;
+  }
+
+  const HOME_SELECTION_KEY = "hotstreaks-home-analysis-v1";
+  function saveHomeSelection() {
+    try { sessionStorage.setItem(HOME_SELECTION_KEY, JSON.stringify({ sport: homeSport, market: hf.type, ...lineFilter })); } catch { /* storage optional */ }
+  }
+  function restoreHomeSelection() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(HOME_SELECTION_KEY));
+      if (!saved || !HOME_SPORTS.some(([key]) => key === saved.sport)) return;
+      homeSport = saved.sport;
+      if (marketSport(saved.market) && (homeSport === "all" || marketSport(saved.market) === homeSport)) {
+        hf.type = saved.market;
+        for (const key of Object.keys(lineFilter)) if (typeof saved[key] === "string") lineFilter[key] = saved[key];
+        $("homeAdvanced").open = true;
+      }
+    } catch { /* storage optional */ }
+  }
+
   function renderLineFilters() {
     const config = lineOptions[hf.type];
     const sportMarket = marketSport(hf.type) && marketSport(hf.type) !== "football";
@@ -349,9 +378,12 @@
     for (const key of Object.keys(options)) {
       $(`home-${key}-field`).hidden = sportMarket ? (key === "scope" ? !options.scope.length : !levels.length) : !config || (key === "direction" && config.individual) || (key === "line" && !options.line.length) || (key === "scope" && !config.team);
       const el = $(`home-${key}`);
-      el.innerHTML = `<option value="">${key === "line" ? "Any line" : key === "scope" ? (sportMarket ? "Any scope" : config?.individual ? "Any individual team / player" : "Match total") : hf.type === "draw" ? "Draw" : "Either"}</option>` +
-        options[key].filter(([v]) => !(key === "scope" && config?.individual && v === "individual")).map(([v, label]) => `<option value="${v}">${label}</option>`).join("");
-      el.value = lineFilter[key];
+      const choices = options[key].filter(([v]) => !(key === "scope" && config?.individual && v === "individual"));
+      // Don't discard non-football selections while their feed is loading.
+      if ((!sportMarket || sportsLoad === "ready") && lineFilter[key] && !choices.some(([v]) => String(v) === lineFilter[key])) lineFilter[key] = "";
+      syncHomeSelect(el, key === "line" ? "Any line" : key === "scope"
+        ? (sportMarket ? "Any scope" : config?.individual ? "Any individual team / player" : "Match total")
+        : hf.type === "draw" ? "Draw" : "Either", choices, lineFilter[key]);
     }
   }
 
@@ -398,9 +430,8 @@
     for (const [key, entries] of Object.entries(fields)) {
       const choices = new Map(entries.filter(([id]) => id));
       const input = $(`home-${key}`);
-      if (!choices.has(hf[key])) hf[key] = "";
-      input.innerHTML = `<option value="">${key === "type" ? "All markets" : "All"}</option>` + [...choices].sort((a,b) => a[1].localeCompare(b[1])).map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
-      input.value = hf[key];
+      syncHomeSelect(input, key === "type" ? "All markets" : "All",
+        [...choices].sort((a,b) => String(a[1]).localeCompare(String(b[1]))), hf[key]);
     }
   }
   const matchingRuns = (c) => (c.runs || []).filter((r) =>
@@ -456,20 +487,20 @@
     });
     for (const key of HOME_FIELDS) $(`home-${key}`).addEventListener("change", (e) => {
       hf[key] = e.target.value;
-      if (key === "type") { resetLineFilter(); renderLineFilters(); }
+      if (key === "type") { resetLineFilter(); saveHomeSelection(); }
       renderHome();
     });
     for (const key of Object.keys(lineFilter)) $(`home-${key}`).addEventListener("change", (e) => {
       lineFilter[key] = e.target.value;
-      if (key === "scope") lineFilter.line = "";
-      renderLineFilters();
       renderHome();
+      saveHomeSelection();
     });
     $("homeReset").addEventListener("click", () => {
       for (const key of HOME_FIELDS) $(`home-${key}`).value = hf[key] = key === "view" ? "cards" : "";
       resetLineFilter();
       renderLineFilters();
       $("homeSearch").value = hf.q = "";
+      saveHomeSelection();
       Object.assign(hf, { sort: "kickoff", when: "all", status: "upcoming", picks: false });
       renderHomeFilters();
       renderHome();
@@ -776,7 +807,7 @@
       const start = custom ? now + homeRange.from * 3600 : -Infinity;
       cards = cards.filter((c) => c.ts >= start && c.ts <= end);
     }
-    if (hf.picks) cards = cards.filter((c) => statHighlights(c).length > 0);
+    if (hf.type || hf.picks) cards = cards.filter((c) => statHighlights(c).length > 0);
     if (hf.q) {
       cards = cards.filter((c) =>
         `${c.home.name} ${c.away.name} ${c.league}`.toLowerCase().includes(hf.q));
@@ -806,6 +837,8 @@
             The app already retried twice. Check your network and press Retry.</div>
           <div style="text-align:center;margin-top:10px">
             <button class="btn-solid" id="feedRetry">Retry</button></div>`;
+      } else if (hf.type) {
+        feed.innerHTML = `<div class="feed-empty"><b>No fixtures with enough data for the selected ${esc(marketName(hf.type))} filters.</b><br>Change the line, scope, or kickoff range to see other fixtures.</div>`;
       } else if (hf.q || (hf.status !== "started" && hf.when !== "all") || hf.picks || runFilter || hf.league) {
         feed.innerHTML = `<div class="feed-empty"><b>No matches match those filters.</b><br>
           Clear the search or widen the kickoff window.</div>`;
@@ -2497,7 +2530,7 @@
       for (const id of ["homeSearch", "home-polarity", "home-min"]) $(id).value = "";
       renderHomeFilters();
       resetLineFilter();
-      renderLineFilters();
+      saveHomeSelection();
       renderSportChips();
       renderHome();
     });
@@ -2656,6 +2689,9 @@
   }
 
   async function boot() {
+    restoreHomeSelection();
+    refreshHomeOptions();
+    renderLineFilters();
     renderSportChips();
     renderHomeFilters();
     bindHomeFilters();
