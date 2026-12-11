@@ -334,6 +334,10 @@ def top3_picks(rows_h: list[dict], rows_a: list[dict], baselines: dict,
     return picks
 
 
+def half_diff(first, second):
+    return first - second if first is not None and second is not None and min(first, second) >= 0 else None
+
+
 def market_samples(rows_h: list[dict], rows_a: list[dict]) -> dict:
     """Recent observed counts, kept separate by historical sample and scope."""
     out = {}
@@ -343,6 +347,18 @@ def market_samples(rows_h: list[dict], rows_a: list[dict]) -> dict:
             "corners_match": lambda r: r["m"].get("corners"),
             "corners_team": lambda r: r["t"].get("corners"),
             "first_half_goals_match": lambda r: r.get("ht_total"),
+            "shots_on_target_match": lambda r: r["m"].get("sot"),
+            "shots_on_target_team": lambda r: r["t"].get("sot"),
+            "shots_match": lambda r: r["m"].get("shots"),
+            "shots_team": lambda r: r["t"].get("shots"),
+            "goal_kicks_match": lambda r: r["m"].get("goal_kicks"),
+            "goal_kicks_team": lambda r: r["t"].get("goal_kicks"),
+            "first_half_corners_match": lambda r: r["m"].get("corners_1h"),
+            "half_corners_match": lambda r: half_diff(r["m"].get("corners_1h"), r["m"].get("corners_2h")),
+            "half_goals_match": lambda r: half_diff(r.get("ht_total"), r["total"] - r["ht_total"] if r.get("ht_total") is not None else None),
+            "team_win_team": lambda r: int(r["gf"] > r["ga"]),
+            "handicap_team": lambda r: r["gf"] - r["ga"],
+            "btts2_match": lambda r: int(r["gf"] >= 2 and r["ga"] >= 2),
             "btts_match": lambda r: int(r["gf"] > 0 and r["ga"] > 0),
         }
         out[side] = {key: [v for r in reversed(rows) if (v := get(r)) is not None][:HS.LOOKBACK]
