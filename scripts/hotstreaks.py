@@ -1009,9 +1009,33 @@ def row_missing(row: dict, t: dict) -> bool:
     return t["missing"](row)
 
 
-def build_streaks(matches: dict[int, dict], fixtures_by_team: dict[int, list[dict]]) -> list[dict]:
+# Archive files use July buckets, but several competitions play within one
+# calendar year. Keep their runs intact across July and reset in January.
+CALENDAR_YEAR_LEAGUES = {
+    "Brasileirão", "Eliteserien", "Allsvenskan", "Veikkausliiga",
+    "Premier Division", "Chinese Super League", "MLS", "Liga Profesional",
+    "Colombian Primera A", "Belarusian Premier League", "Besta deildin",
+    "Erovnuli Liga", "Virsliga", "Premium liiga", "A Lyga", "Faroese Premier League",
+}
+
+
+def current_season_rows(rows: list[dict], today: str) -> dict[str, list[dict]]:
+    by_competition: dict[str, list[dict]] = {}
+    year = int(today[:4])
+    split_year = year if today[5:7] >= "07" else year - 1
+    for row in rows:
+        league, date = row["lg"], row["date"]
+        calendar_year = league in CALENDAR_YEAR_LEAGUES or (league == "J1 League" and year < 2026)
+        start = f"{year}-01-01" if calendar_year else f"{split_year}-07-01"
+        if start <= date <= today:
+            by_competition.setdefault(league, []).append(row)
+    return by_competition
+
+
+def build_streaks(matches: dict[int, dict], fixtures_by_team: dict[int, list[dict]],
+                  *, today: str | None = None) -> list[dict]:
     teams = build_rows(matches)
-    today = datetime.now(WAT).strftime("%Y-%m-%d")
+    today = today or datetime.now(WAT).strftime("%Y-%m-%d")
     suffixes = load_venue_cache()
     out: list[dict] = []
 
@@ -1021,9 +1045,7 @@ def build_streaks(matches: dict[int, dict], fixtures_by_team: dict[int, list[dic
             continue
         nxt = next_fixture(fixtures_by_team.get(tid, []), tid, today, suffixes)
 
-        by_competition: dict[str, list[dict]] = {}
-        for r in rows:
-            by_competition.setdefault(r["lg"], []).append(r)
+        by_competition = current_season_rows(rows, today)
 
         for league, comp_rows in by_competition.items():
             form = "".join(r["res"] for r in comp_rows[-FORM_N:][::-1])
@@ -1075,7 +1097,8 @@ def build_streaks(matches: dict[int, dict], fixtures_by_team: dict[int, list[dic
 
 
 def build_stats(teams: dict[int, dict], fixtures_by_team: dict[int, list[dict]],
-                streak_keys: set, market_rank: dict[str, int]) -> list[dict]:
+                streak_keys: set, market_rank: dict[str, int],
+                *, today: str | None = None) -> list[dict]:
     """The consistency section: a stat that landed in 8+ of the last 10 games.
 
     A run in `build_streaks` is *consecutive* - three straight wins qualifies, a
@@ -1086,7 +1109,7 @@ def build_stats(teams: dict[int, dict], fixtures_by_team: dict[int, list[dict]],
     `streak_keys` are the (team, competition, type) triples that also hold a live
     streak; those entries (and the matching streaks) carry a star in the UI.
     """
-    today = datetime.now(WAT).strftime("%Y-%m-%d")
+    today = today or datetime.now(WAT).strftime("%Y-%m-%d")
     suffixes = load_venue_cache()
     out: list[dict] = []
 
@@ -1095,9 +1118,7 @@ def build_stats(teams: dict[int, dict], fixtures_by_team: dict[int, list[dict]],
         if len(rows) < STATS_MIN_GAMES:
             continue
         nxt = next_fixture(fixtures_by_team.get(tid, []), tid, today, suffixes)
-        by_competition: dict[str, list[dict]] = {}
-        for r in rows:
-            by_competition.setdefault(r["lg"], []).append(r)
+        by_competition = current_season_rows(rows, today)
         picked: list[dict] = []
 
         for league, comp_rows in by_competition.items():
