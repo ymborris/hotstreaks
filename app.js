@@ -270,6 +270,9 @@
     finally { homeRunsLoading = false; }
   }
   const lineOptions = {
+    fouls: { match: [18.5, 20.5, 22.5, 24.5, 26.5], team: [8.5, 9.5, 10.5, 11.5, 12.5, 13.5] },
+    tackles: { match: [24.5, 26.5, 28.5, 30.5, 32.5, 34.5], team: [12.5, 13.5, 14.5, 15.5, 16.5, 17.5] },
+    throws: { match: [31.5, 33.5, 35.5, 37.5, 39.5, 41.5, 43.5], team: [15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 21.5] },
     cards: { match: [2.5, 3.5, 4.5, 5.5, 6.5], team: [0.5, 1.5, 2.5, 3.5] },
     goals: { match: [0.5, 1.5, 2.5, 3.5, 4.5], team: [0.5, 1.5, 2.5, 3.5] },
     corners: { match: [6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], team: [2.5, 3.5, 4.5, 5.5, 6.5, 7.5] },
@@ -414,7 +417,7 @@
       const pct = Math.round(100 * counts.reduce((sum, [hits, n]) => sum + hits / n, 0) / counts.length);
       if (best && best.pct >= pct) continue;
       const scope = side === "match" ? "Match" : m[side].name;
-      const stat = market.startsWith("first_half_") ? `first-half ${market.slice(11)}` : market === "shots" ? "total shots" : market === "shots_on_target" ? "shots on target" : `total ${market.replaceAll("_", " ")}`;
+      const stat = market.startsWith("first_half_") ? `first-half ${market.slice(11)}` : market === "shots" ? "total shots" : market === "shots_on_target" ? "shots on target" : market === "throws" ? "total throw-ins" : `total ${market.replaceAll("_", " ")}`;
       best = { market, pick: market === "first_half_draw" ? (dir === "yes" ? "First half to end in a draw" : "First half not to end in a draw") : market === "draw" ? (dir === "yes" ? "Match to end in a draw" : "Match not to end in a draw") : binaryMarket(market) ? `${marketName(market)} — ${dir === "yes" ? "Yes" : "No"}` : halfMarket(market) ? `${dir === "first" ? "First" : "Second"} half to have more ${market === "half_goals" ? "goals" : "corners"}` : winMarket(market) ? `${scope} to win${market === "first_half_win" ? " the first half" : ""}` : market === "handicap" ? `${scope} handicap ${signedLine(line)}` : `${scope} ${stat} — ${dir} ${line}`,
         scope: side, samples: Object.fromEntries(counts.map(([hits, games], i) => [histories[i][0], { hits, games }])), local: true, pct, verdict: pct >= 75 ? "BACK" : pct >= 60 ? "DOWNGRADE" : "AVOID",
         reason: `${counts.map(([hits, n]) => `${hits}/${n}`).join(" and ")} in recent samples · ${pct}% observed hit rate` };
