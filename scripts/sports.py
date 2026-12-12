@@ -987,6 +987,18 @@ def side_rows(games: list[dict], sport: str) -> dict[str, dict]:
     return teams
 
 
+def basketball_point_samples(games: list[dict], fixtures: list[dict]) -> dict:
+    """Recent team and combined scores for each scheduled basketball team."""
+    names = {f[key] for f in fixtures if f for key in ("homeTeam", "awayTeam") if f.get(key)}
+    teams = side_rows(games, "basketball")
+    out = {}
+    for name in sorted(names & teams.keys()):
+        rows = teams[name]["rows"][-10:][::-1]
+        out[name] = {"basketball_points_team": [r["gf"] for r in rows],
+                     "basketball_points_match": [r["total"] for r in rows]}
+    return out
+
+
 def build_sport_stats(sport: str, games: list[dict], upcoming: dict[str, list[dict]],
                        streak_keys: set, market_rank: dict[str, int]) -> list[dict]:
     """The consistency section for one sport: 8+ hits in the last 10 games.
@@ -1580,6 +1592,9 @@ def main() -> int:
                 "stats": stats_list,
                 "statsCount": len(stats_list),
             }
+            if sport == "basketball":
+                section = sports_out[sport]
+                section["pointSamples"] = basketball_point_samples(allgames, section["fixtures"])
             log(f"  {sport}: {len(streaks)} runs from {len(allgames)} games")
         except urllib.error.HTTPError as e:
             log(f"  {sport}: source refused ({e.code}) — reported as unavailable")
