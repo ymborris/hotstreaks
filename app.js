@@ -883,9 +883,10 @@
             The app already retried twice. Check your network and press Retry.</div>
           <div style="text-align:center;margin-top:10px">
             <button class="btn-solid" id="feedRetry">Retry</button></div>`;
-      } else if (hf.type === "goal_kicks" || hf.type === "player_to_score") {
-        const needs = hf.type === "goal_kicks" ? "recorded goal kicks for the selected scope" : "recorded player appearances and goals";
-        feed.innerHTML = `<div class="feed-empty"><b>Not enough ${needs} for these fixtures.</b><br>Missing stats are not estimated.</div>`;
+      } else if (hf.type === "player_to_score") {
+        feed.innerHTML = `<div class="feed-empty"><b>No qualifying player scoring history for these fixtures.</b><br>A player needs at least five recorded appearances and a goal in those appearances. Try a wider kickoff range or clear the team search.</div>`;
+      } else if (hf.type === "goal_kicks") {
+        feed.innerHTML = `<div class="feed-empty"><b>Not enough recorded goal kicks for the selected scope.</b><br>Missing stats are not estimated.</div>`;
       } else if (hf.type) {
         feed.innerHTML = `<div class="feed-empty"><b>No fixtures with enough data for the selected ${esc(marketName(hf.type))} filters.</b><br>Change the line, scope, or kickoff range to see other fixtures.</div>`;
       } else if (hf.q || (hf.status !== "started" && hf.when !== "all") || hf.picks || runFilter || hf.league) {

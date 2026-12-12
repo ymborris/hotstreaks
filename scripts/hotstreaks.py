@@ -725,6 +725,99 @@ def espn_side(d: dict, name2id: dict, id2obj: dict) -> dict:
     return {"id": None, "n": name, "s": d.get("short") or name, "l": name}
 
 
+def backfill_scoring_history(have: dict, fixtures_by_team: dict, deadline: float,
+                             state: dict, limit: int = 72) -> int:
+    """Enrich a bounded set of recent archived matches without replacing team stats."""
+    today = datetime.now(WAT).date()
+    oldest = (today - timedelta(days=70)).isoformat()
+    retry_after = (today - timedelta(days=7)).isoformat()
+    attempts = {k: v for k, v in state.get("scoringAttempts", {}).items() if v > retry_after}
+    by_team = {}
+    for record in sorted(have.values(), key=lambda r: (r["date"], r["id"]), reverse=True):
+        if not oldest <= record["date"] <= today.isoformat() or not record.get("sc"):
+            continue
+        for side in ("h", "a"):
+            tid = record[side].get("id")
+            if tid in fixtures_by_team:
+                by_team.setdefault(tid, []).append((record, side))
+    candidates = {}
+    # Give teams playing soon a chance to reach a useful sample in one build.
+    for tid in sorted(by_team, key=lambda tid: min(f.get("utc") or "" for f in fixtures_by_team[tid])):
+        for record, side in by_team[tid][:10]:
+            if not (record.get("players") or {}).get(side) and str(record["id"]) not in attempts:
+                candidates.setdefault(record["id"], record)
+    selected = list(candidates.values())[:limit]
+    names, teams = ESPN.team_maps(have)
+
+    def fixture_key(record):
+        return (record["date"], record["h"].get("id"), record["a"].get("id"), tuple(record["sc"]))
+
+    def league_events(league):
+        keys = ESPN.LEAGUES.get(league, ())
+        for key in keys[:2]:
+            if time.time() >= deadline:
+                break
+            dates = f"{oldest.replace('-', '')}-{today:%Y%m%d}"
+            payload = ESPN.http_json(f"{ESPN.WEB}/{key}/scoreboard?dates={dates}&limit=1000", tries=1, timeout=12)
+            if not payload or not payload.get("events"):
+                continue
+            result = {}
+            for event in payload["events"]:
+                f = ESPN.parse_event({"event": event, "label": league, "key": key})
+                if not f or not f["fin"] or not f.get("id"):
+                    continue
+                for side in ("h", "a"):
+                    f[side] = espn_side(f[side], names, teams)
+                if f["h"].get("id") and f["a"].get("id"):
+                    result[fixture_key(f)] = (f["id"], key)
+            return result
+        return {}
+
+    leagues = sorted({r["lg"] for r in selected if r["id"] < ESPN_ID_BASE and r.get("lg")})
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        event_maps = dict(zip(leagues, ex.map(league_events, leagues)))
+
+    def enrich(record):
+        if time.time() >= deadline:
+            return None
+        rid = record["id"]
+        keys = ESPN.LEAGUES.get(record["lg"], ())
+        if rid >= ESPN_ID_BASE:
+            sources = [(rid - ESPN_ID_BASE, key) for key in keys[:2]]
+        else:
+            match = event_maps.get(record["lg"], {}).get(fixture_key(record))
+            sources = [match] if match else []
+        players = {}
+        for event, key in sources:
+            if time.time() >= deadline:
+                break
+            detail = ESPN.fetch_summary(event, key) or {}
+            players = detail.get("players") or {}
+            if players:
+                break
+        if not players and rid < ESPN_ID_BASE and time.time() < deadline:
+            players = (parse_details(rid) or {}).get("players") or {}
+        return record, players
+
+    records = []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for result in ex.map(enrich, selected):
+            if not result:
+                continue
+            record, players = result
+            previous = record.get("players") or {}
+            merged = {**players, **previous}
+            if merged != previous:
+                records.append({**record, "players": merged})
+            if not (merged.get("h") and merged.get("a")):
+                attempts[str(record["id"])] = today.isoformat()
+    written = append_history(records)
+    have.update((r["id"], r) for r in records)
+    state["scoringAttempts"] = attempts
+    log(f"  player scoring history: {written} archived matches enriched")
+    return written
+
+
 def seed_venues(fixtures: list[dict]) -> None:
     """Pre-fill venue_cache.json from ESPN payloads (FotMob would 404 on
     ESPN ids, and enrich_venues skips ids already in the cache)."""
@@ -1819,6 +1912,10 @@ def main() -> int:
                 if f[side].get("id") in team_ids:
                     fixtures_by_team.setdefault(f[side]["id"], []).append(f)
         log(f"  {len(fx)} upcoming fixtures, {len(fixtures_by_team)} teams have a next match")
+        if args.mode in ("daily", "full") and fixtures_by_team and time.time() < deadline:
+            scoring_state = load_state()
+            backfill_scoring_history(have, fixtures_by_team, min(deadline, time.time() + 120), scoring_state)
+            save_state(scoring_state)
         horizon_utc = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
         enrich_venues([(f["id"], f.get("utc") or "") for f in fx
                        if f.get("id") and f.get("utc") and f["utc"] < horizon_utc],
