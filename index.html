@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=team-bar-keys" />
+  <link rel="stylesheet" href="app.css?v=mobile-navigation" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -575,7 +575,8 @@ tr:hover td { background: #171b24; }
     height: 100dvh;
     box-shadow: var(--shadow);
   }
-  .sidebar.open { display: block; }
+  .sidebar.open { display: block; z-index: 52; }
+  .backdrop.on { z-index: 51; }
   .mobile-filters { display: inline-flex; }
   .grid { grid-template-columns: 1fr; }
   .main { padding: 14px 12px 40px; }
@@ -650,7 +651,7 @@ tr:hover td { background: #171b24; }
   <!-- ================= MATCH OUTLOOK ================= -->
   <section class="view" id="view-outlook">
     <div class="outlook-bar">
-      <button class="back-btn" id="outlookBack">← Back</button>
+      <button class="back-btn" id="outlookBack" type="button">← Back to Home</button>
       <span class="outlook-kicker" id="outlookKicker"></span>
     </div>
     <header class="outlook-head" id="outlookHead"></header>
@@ -669,6 +670,7 @@ tr:hover td { background: #171b24; }
   <!-- ============ STREAKS DASHBOARD (the original site) ============ -->
   <div class="app hidden" id="view-streaks">
     <aside class="sidebar" id="sidebar">
+      <button class="back-btn filters-close" type="button" id="closeFilters">← Done</button>
       <div class="brand">
         <div class="logo">HS</div>
         <div>
@@ -712,6 +714,7 @@ tr:hover td { background: #171b24; }
     </aside>
 
     <main class="main">
+      <button class="back-btn section-home" type="button" data-return-home>← Home</button>
       <div class="topbar">
         <div>
           <h2 id="headline">Active betting runs</h2>
@@ -720,7 +723,7 @@ tr:hover td { background: #171b24; }
             · <span id="tapProbe">tap test: waiting for a tap…</span></div>
         </div>
         <div class="controls">
-          <button class="mobile-filters" id="openFilters">Filters</button>
+          <button class="mobile-filters" id="openFilters" type="button" aria-controls="sidebar" aria-expanded="false">Filters</button>
           <select class="select kickoff" id="kickoff" title="Show only runs whose next match kicks off in this window">
             <option value="0">Any kickoff time</option>
             <option value="1">Next 1 hour</option>
@@ -856,6 +859,7 @@ tr:hover td { background: #171b24; }
 
   <!-- ================= TRACK: starred picks ================= -->
   <section class="view" id="view-track">
+    <div class="outlook-bar"><button class="back-btn" type="button" data-return-home>← Home</button></div>
     <header class="home-head">
       <div class="brand">
         <div class="logo">★</div>
@@ -1553,11 +1557,24 @@ function bind() {
   $("openFilters").addEventListener("click", () => {
     $("sidebar").classList.add("open");
     $("backdrop").classList.add("on");
+    $("openFilters").setAttribute("aria-expanded", "true");
+    $("closeFilters").focus();
   });
-  $("backdrop").addEventListener("click", () => {
-    $("sidebar").classList.remove("open");
-    $("backdrop").classList.remove("on");
+  window.matchMedia("(max-width: 900px)").addEventListener("change", (event) => {
+    if (!event.matches) closeStreakFilters();
   });
+  $("closeFilters").addEventListener("click", () => closeStreakFilters(true));
+  $("backdrop").addEventListener("click", () => closeStreakFilters(true));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && $("sidebar").classList.contains("open")) closeStreakFilters(true);
+  });
+}
+
+function closeStreakFilters(restoreFocus = false) {
+  $("sidebar").classList.remove("open");
+  $("backdrop").classList.remove("on");
+  $("openFilters").setAttribute("aria-expanded", "false");
+  if (restoreFocus) $("openFilters").focus();
 }
 
 function kickoffText(ts) {
@@ -1914,11 +1931,11 @@ async function ensureStreaks() {
 }
 
 bindUI();
-window.HS_DASH = { ensureStreaks, selectSport };
+window.HS_DASH = { closeFilters: closeStreakFilters, ensureStreaks, selectSport };
 
   </script>
   <!-- the app itself: home feed, outlook, AI chain (loaded after the dash
        inline script so window.HS_DASH is always defined first) -->
-  <script src="app.js?v=cards-over-under"></script>
+  <script src="app.js?v=mobile-navigation"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>

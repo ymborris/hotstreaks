@@ -935,15 +935,32 @@
   }
 
   /* ----------------------------------------------------------- outlook -- */
+  let activeView = "home";
   let outlookReturn;
+  const viewNames = { home: "Home", track: "Track", streaks: "Streaks" };
+  const navSession = Date.now();
+  const navState = () => history.state?.hsNav === navSession ? history.state : null;
+
+  function navigate(name, { restore, key } = {}) {
+    if (name === activeView) return;
+    const from = activeView;
+    history.replaceState({ ...navState(), hsNav: navSession, view: from,
+      restore: restore || { y: window.scrollY } }, "");
+    history.pushState({ hsNav: navSession, view: name, from, key }, "");
+    showView(name);
+  }
+
   function openOutlook(key, trigger) {
     const m = allCards.find((c) => c.key === key);
     if (!m) return;
-    const from = ["home", "track"].find((view) => $(`view-${view}`).classList.contains("on"));
-    if (from) outlookReturn = { from, key, y: window.scrollY, top: trigger?.getBoundingClientRect().top };
+    const from = activeView;
+    const attr = from === "track" ? "data-open-track" : "data-open";
+    const anchors = matchAnchors(from, attr, key);
+    outlookReturn = { from, key, index: anchors.indexOf(trigger), y: window.scrollY,
+      top: trigger?.getBoundingClientRect().top };
     current = m;
     renderOutlook();
-    showView("outlook");
+    navigate("outlook", { restore: outlookReturn, key });
   }
 
   function renderOutlook() {
@@ -1274,7 +1291,7 @@
       : "";
     openSheet(`
       <div class="sheet-head"><h3>${esc(lbl(e, m, side))}</h3>
-        <button class="icon-btn" data-sheet-close>✕</button></div>
+        <button class="icon-btn" type="button" data-sheet-close>Close</button></div>
       <div class="ot-note">${esc(team)} · ${esc(e.marketLabel || e.market || "")} · ${esc(m.league)}</div>
       <div class="md-rec ${cls}">${esc(text)}</div>
       <div class="md-kv">
@@ -1291,21 +1308,34 @@
   }
 
   /* ------------------------------------------------------- sheet / nav --- */
+  let sheetTrigger;
+  function activateSheet(s, trigger = document.activeElement) {
+    sheetTrigger = trigger;
+    s.classList.remove("hidden");
+    s.setAttribute("aria-label", s.querySelector("h3").textContent);
+    const close = s.querySelector("[data-sheet-close]");
+    close.onclick = () => closeSheet();
+    close.focus({ preventScroll: true });
+  }
+
   function openSheet(html) {
     const s = $("aiSheet");
     s.querySelector(".sheet-card").innerHTML = html;
-    s.classList.remove("hidden");
-    s.querySelectorAll("[data-sheet-close]").forEach((b) => (b.onclick = closeSheet));
+    activateSheet(s);
   }
 
-  function closeSheet() { $("aiSheet").classList.add("hidden"); }
+  function closeSheet(restoreFocus = true) {
+    $("aiSheet").classList.add("hidden");
+    if (restoreFocus) sheetTrigger?.focus({ preventScroll: true });
+    sheetTrigger = null;
+  }
 
-  function openAiSheet() {
+  function openAiSheet(event) {
     const k = AI.keys();
     const s = $("aiSheet");
     s.querySelector(".sheet-card").innerHTML = `
       <div class="sheet-head"><h3>AI outlook settings</h3>
-        <button class="icon-btn" data-sheet-close>✕</button></div>
+        <button class="icon-btn" type="button" data-sheet-close>Close</button></div>
       <p class="sheet-note">The outlook fans out across <b>every free AI available in
         your browser</b> and automatically fails over to the next one when a quota runs
         out or a provider is down. Keyless providers work out of the box; paste optional
@@ -1319,8 +1349,7 @@
         <button class="btn-solid" id="aiKeysSave">Save</button>
       </div>
       <div class="sheet-providers" id="aiProviderList"></div>`;
-    s.classList.remove("hidden");
-    s.querySelectorAll("[data-sheet-close]").forEach((b) => (b.onclick = closeSheet));
+    activateSheet(s, event?.currentTarget || document.activeElement);
     $("aiKeysSave").onclick = () => {
       AI.saveKeys({
         gemini: $("keyGemini").value.trim(),
@@ -1364,22 +1393,38 @@
     el.innerHTML = rows.join("");
   }
 
+  function matchAnchors(view, attr, key) {
+    return [...$(`view-${view}`).querySelectorAll(`[${attr}]`)].filter((el) => el.getAttribute(attr) === key);
+  }
+
   function showView(name, restore) {
+    const oldView = activeView;
+    activeView = name;
+    if (oldView === "streaks" && name !== oldView) window.HS_DASH?.closeFilters();
+    if (oldView !== name && !$("aiSheet").classList.contains("hidden")) closeSheet(false);
     ["home", "outlook", "track"].forEach((v) => $(`view-${v}`).classList.toggle("on", v === name));
     const st = name === "streaks";
     $("view-streaks").classList.toggle("hidden", !st);
-    const navKey = name === "outlook" ? "home" : name;
-    [...$("botnav").children].forEach((b) => b.classList.toggle("active", b.dataset.view === navKey));
+    const navKey = name === "outlook" ? (outlookReturn?.from || "home") : name;
+    for (const b of $("botnav").children) {
+      b.classList.toggle("active", b.dataset.view === navKey);
+      if (b.dataset.view === navKey) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
     if (st && window.HS_DASH) window.HS_DASH.ensureStreaks().catch(() => {});
     if (name === "track") renderTrack();
     if (name === "home") renderHome();
-    if (!restore) { window.scrollTo(0, 0); return; }
-    const selector = name === "track" ? "[data-open-track]" : "[data-open]";
-    const anchor = [...$(`view-${name}`).querySelectorAll(selector)]
-      .find((el) => (el.dataset.openTrack || el.dataset.open) === restore.key);
+    if (name === "outlook") {
+      const back = $("outlookBack");
+      back.textContent = `← Back to ${viewNames[outlookReturn?.from] || "Home"}`;
+      back.focus({ preventScroll: true });
+    }
+    const attr = name === "track" ? "data-open-track" : "data-open";
+    const anchor = restore?.key && matchAnchors(name, attr, restore.key)[Math.max(0, restore.index ?? 0)];
     const y = anchor && Number.isFinite(restore.top)
-      ? window.scrollY + anchor.getBoundingClientRect().top - restore.top : restore.y;
+      ? window.scrollY + anchor.getBoundingClientRect().top - restore.top : restore?.y || 0;
     window.scrollTo({ top: y, behavior: "instant" });
+    if (anchor) (anchor.matches("button") ? anchor : anchor.querySelector(".open-outlook"))?.focus({ preventScroll: true });
   }
 
   /* ------------------------------------------------------------- track --- */
@@ -1394,9 +1439,10 @@
     }
     box.innerHTML = entries.map(([k, t]) => {
       const match = allCards.find((c) => c.key === t.matchKey);
+      const openMatch = match ? `<button class="open-outlook" type="button">View match outlook →</button>` : "";
       if (/^(?:(?:home|away)_)?losses$/.test(t.pick.type)) {
         const notes = match ? lossNotes(match) : [];
-        return `<div class="track-card" data-open-track="${esc(t.matchKey)}"><div><b>${esc(t.matchLabel)}</b><div>${notes.map(esc).join("<br>") || "Tracked streak signal"}</div><small>No estimated odds</small></div><button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button></div>`;
+        return `<div class="track-card" data-open-track="${esc(t.matchKey)}"><div><b>${esc(t.matchLabel)}</b><div>${notes.map(esc).join("<br>") || "Tracked streak signal"}</div><small>No estimated odds</small>${openMatch}</div><button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button></div>`;
       }
       const pr = match ? pairFor(match) : { opt: null, safe: null, optOdds: null };
       const opt = pr.opt || (optimisticEligible(t.pick) ? t.pick : null);
@@ -1415,6 +1461,7 @@
               ${opt ? `${esc(lbl(opt, match || t))} <b>${appx(optOdds)}</b>` : "No checked pick at 1.80 or higher."}</div>
             ${safeLine}
           </div>
+          ${openMatch}
         </div>
         <div class="tc-right">
           <button class="tc-un" data-unstar="${esc(k)}" title="Remove">✕</button>
@@ -2552,14 +2599,40 @@
 
   /* -------------------------------------------------------------- boot --- */
   function bindNav() {
+    history.replaceState({ hsNav: navSession, view: "home" }, "");
+    history.scrollRestoration = "manual";
+    window.addEventListener("popstate", () => {
+      const route = navState();
+      if (route?.view === "outlook") {
+        const match = allCards.find((c) => c.key === route.key);
+        if (match) {
+          outlookReturn = { from: route.from };
+          current = match;
+          renderOutlook();
+          showView("outlook", route.restore);
+          return;
+        }
+      }
+      showView(viewNames[route?.view] ? route.view : "home", route?.restore);
+    });
     $("botnav").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-view]");
-      if (b) showView(b.dataset.view);
+      if (!b) return;
+      if (activeView === "outlook" && b.dataset.view === navState()?.from) history.back();
+      else navigate(b.dataset.view);
     });
     $("outlookBack").addEventListener("click", () => {
-      const restore = outlookReturn;
-      outlookReturn = null;
-      showView(restore?.from || "home", restore);
+      if (navState()?.view === "outlook") history.back();
+      else showView(outlookReturn?.from || "home", outlookReturn);
+    });
+    for (const button of document.querySelectorAll("[data-return-home]")) {
+      button.addEventListener("click", () => {
+        if (navState()?.from === "home") history.back();
+        else navigate("home");
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("aiSheet").classList.contains("hidden")) closeSheet();
     });
     $("outlookTabs").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-ot]");

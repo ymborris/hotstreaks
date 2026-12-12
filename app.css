@@ -843,3 +843,30 @@
 @media (min-width: 1000px) {
   #homeFeed .stat-highlight .cr-bars .bar { height: 7px; }
 }
+
+/* Keep the match return action available while reading a long stats page. */
+.filters-close { display: none; }
+.section-home { margin-bottom: 10px; }
+@media (max-width: 999px) {
+  #view-outlook .outlook-bar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    padding-top: max(6px, env(safe-area-inset-top));
+    padding-bottom: 6px;
+  }
+  #view-streaks { padding-bottom: 84px; }
+  .back-btn, .sheet-head [data-sheet-close], .track-card .open-outlook { min-height: 44px; }
+  .sheet-head { position: sticky; top: 0; background: var(--bg-elev); z-index: 1; }
+}
+@media (max-width: 900px) {
+  .sidebar .filters-close {
+    display: block;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-bottom: 10px;
+  }
+}
