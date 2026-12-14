@@ -3676,3 +3676,4 @@
 {"id":"2026020528","sport":"icehockey","league":"NHL","date":"2026-12-14","ts":1797202800,"h":{"n":"Rangers","s":"RAN"},"a":{"n":"Blue Jackets","s":"BJ"},"hs":2,"as":1,"x":{"venue":"Madison Square Garden"}}
 {"id":"2026020529","sport":"icehockey","league":"NHL","date":"2026-12-14","ts":1797206400,"h":{"n":"Maple Leafs","s":"ML"},"a":{"n":"Ducks","s":"DUC"},"hs":3,"as":4,"x":{"venue":"Scotiabank Arena"}}
 {"id":"2026020530","sport":"icehockey","league":"NHL","date":"2026-12-14","ts":1797210000,"h":{"n":"Blues","s":"BLU"},"a":{"n":"Lightning","s":"LIG"},"hs":2,"as":7,"x":{"venue":"Enterprise Center"}}
+{"id":"2026020531","sport":"icehockey","league":"NHL","date":"2026-12-14","ts":1797274800,"h":{"n":"Senators","s":"SEN"},"a":{"n":"Sabres","s":"SAB"},"hs":3,"as":4,"x":{"venue":"Canadian Tire Centre"}}
