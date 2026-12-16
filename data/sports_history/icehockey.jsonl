@@ -3681,3 +3681,14 @@
 {"id":"2026020533","sport":"icehockey","league":"NHL","date":"2026-12-15","ts":1797294600,"h":{"n":"Canadiens","s":"CAN"},"a":{"n":"Oilers","s":"OIL"},"hs":4,"as":1,"x":{"venue":"Centre Bell"}}
 {"id":"2026020534","sport":"icehockey","league":"NHL","date":"2026-12-15","ts":1797300000,"h":{"n":"Avalanche","s":"AVA"},"a":{"n":"Mammoth","s":"MAM"},"hs":2,"as":3,"x":{"venue":"Ball Arena"}}
 {"id":"2026020535","sport":"icehockey","league":"NHL","date":"2026-12-15","ts":1797303600,"h":{"n":"Sharks","s":"SHA"},"a":{"n":"Canucks","s":"CAN"},"hs":5,"as":2,"x":{"venue":"SAP Center at San Jose"}}
+{"id":"2026020536","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797379200,"h":{"n":"Bruins","s":"BRU"},"a":{"n":"Panthers","s":"PAN"},"hs":4,"as":3,"x":{"venue":"TD Garden"}}
+{"id":"2026020537","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797379200,"h":{"n":"Sabres","s":"SAB"},"a":{"n":"Flames","s":"FLA"},"hs":4,"as":3,"x":{"venue":"KeyBank Center"}}
+{"id":"2026020538","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797381000,"h":{"n":"Red Wings","s":"RW"},"a":{"n":"Kings","s":"KIN"},"hs":3,"as":0,"x":{"venue":"Little Caesars Arena"}}
+{"id":"2026020539","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797379200,"h":{"n":"Devils","s":"DEV"},"a":{"n":"Rangers","s":"RAN"},"hs":2,"as":3,"x":{"venue":"Prudential Center"}}
+{"id":"2026020540","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797379200,"h":{"n":"Penguins","s":"PEN"},"a":{"n":"Lightning","s":"LIG"},"hs":6,"as":2,"x":{"venue":"PPG Paints Arena"}}
+{"id":"2026020541","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797379200,"h":{"n":"Blue Jackets","s":"BJ"},"a":{"n":"Hurricanes","s":"HUR"},"hs":2,"as":8,"x":{"venue":"Nationwide Arena"}}
+{"id":"2026020542","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797382800,"h":{"n":"Blues","s":"BLU"},"a":{"n":"Jets","s":"JET"},"hs":1,"as":2,"x":{"venue":"Enterprise Center"}}
+{"id":"2026020543","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797382800,"h":{"n":"Predators","s":"PRE"},"a":{"n":"Kraken","s":"KRA"},"hs":2,"as":8,"x":{"venue":"Bridgestone Arena"}}
+{"id":"2026020544","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797382800,"h":{"n":"Wild","s":"WIL"},"a":{"n":"Maple Leafs","s":"ML"},"hs":3,"as":2,"x":{"venue":"Grand Casino Arena"}}
+{"id":"2026020545","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797386400,"h":{"n":"Mammoth","s":"MAM"},"a":{"n":"Islanders","s":"ISL"},"hs":2,"as":3,"x":{"venue":"Delta Center"}}
+{"id":"2026020546","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797388200,"h":{"n":"Stars","s":"STA"},"a":{"n":"Capitals","s":"CAP"},"hs":1,"as":3,"x":{"venue":"American Airlines Center"}}
