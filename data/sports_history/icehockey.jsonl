@@ -3692,3 +3692,7 @@
 {"id":"2026020544","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797382800,"h":{"n":"Wild","s":"WIL"},"a":{"n":"Maple Leafs","s":"ML"},"hs":3,"as":2,"x":{"venue":"Grand Casino Arena"}}
 {"id":"2026020545","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797386400,"h":{"n":"Mammoth","s":"MAM"},"a":{"n":"Islanders","s":"ISL"},"hs":2,"as":3,"x":{"venue":"Delta Center"}}
 {"id":"2026020546","sport":"icehockey","league":"NHL","date":"2026-12-16","ts":1797388200,"h":{"n":"Stars","s":"STA"},"a":{"n":"Capitals","s":"CAP"},"hs":1,"as":3,"x":{"venue":"American Airlines Center"}}
+{"id":"2026020547","sport":"icehockey","league":"NHL","date":"2026-12-17","ts":1797467400,"h":{"n":"Flyers","s":"FLY"},"a":{"n":"Rangers","s":"RAN"},"hs":4,"as":2,"x":{"venue":"Xfinity Mobile Arena"}}
+{"id":"2026020548","sport":"icehockey","league":"NHL","date":"2026-12-17","ts":1797472800,"h":{"n":"Avalanche","s":"AVA"},"a":{"n":"Islanders","s":"ISL"},"hs":5,"as":3,"x":{"venue":"Ball Arena"}}
+{"id":"2026020549","sport":"icehockey","league":"NHL","date":"2026-12-17","ts":1797472800,"h":{"n":"Ducks","s":"DUC"},"a":{"n":"Canucks","s":"CAN"},"hs":4,"as":2,"x":{"venue":"Honda Center"}}
+{"id":"2026020550","sport":"icehockey","league":"NHL","date":"2026-12-17","ts":1797476400,"h":{"n":"Golden Knights","s":"GK"},"a":{"n":"Sharks","s":"SHA"},"hs":3,"as":4,"x":{"venue":"T-Mobile Arena"}}
