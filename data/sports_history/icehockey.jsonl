@@ -3696,3 +3696,11 @@
 {"id":"2026020548","sport":"icehockey","league":"NHL","date":"2026-12-17","ts":1797472800,"h":{"n":"Avalanche","s":"AVA"},"a":{"n":"Islanders","s":"ISL"},"hs":5,"as":3,"x":{"venue":"Ball Arena"}}
 {"id":"2026020549","sport":"icehockey","league":"NHL","date":"2026-12-17","ts":1797472800,"h":{"n":"Ducks","s":"DUC"},"a":{"n":"Canucks","s":"CAN"},"hs":4,"as":2,"x":{"venue":"Honda Center"}}
 {"id":"2026020550","sport":"icehockey","league":"NHL","date":"2026-12-17","ts":1797476400,"h":{"n":"Golden Knights","s":"GK"},"a":{"n":"Sharks","s":"SHA"},"hs":3,"as":4,"x":{"venue":"T-Mobile Arena"}}
+{"id":"2026020551","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797552000,"h":{"n":"Bruins","s":"BRU"},"a":{"n":"Blues","s":"BLU"},"hs":3,"as":5,"x":{"venue":"TD Garden"}}
+{"id":"2026020552","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797552000,"h":{"n":"Lightning","s":"LIG"},"a":{"n":"Flames","s":"FLA"},"hs":4,"as":3,"x":{"venue":"Benchmark International Arena"}}
+{"id":"2026020553","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797553800,"h":{"n":"Devils","s":"DEV"},"a":{"n":"Maple Leafs","s":"ML"},"hs":2,"as":1,"x":{"venue":"Prudential Center"}}
+{"id":"2026020554","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797552000,"h":{"n":"Penguins","s":"PEN"},"a":{"n":"Kings","s":"KIN"},"hs":2,"as":3,"x":{"venue":"PPG Paints Arena"}}
+{"id":"2026020555","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797552000,"h":{"n":"Capitals","s":"CAP"},"a":{"n":"Red Wings","s":"RW"},"hs":1,"as":4,"x":{"venue":"Capital One Arena"}}
+{"id":"2026020556","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797552000,"h":{"n":"Blue Jackets","s":"BJ"},"a":{"n":"Kraken","s":"KRA"},"hs":4,"as":3,"x":{"venue":"Nationwide Arena"}}
+{"id":"2026020557","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797555600,"h":{"n":"Oilers","s":"OIL"},"a":{"n":"Stars","s":"STA"},"hs":5,"as":1,"x":{"venue":"Rogers Place"}}
+{"id":"2026020558","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797559200,"h":{"n":"Mammoth","s":"MAM"},"a":{"n":"Hurricanes","s":"HUR"},"hs":1,"as":0,"x":{"venue":"Delta Center"}}
