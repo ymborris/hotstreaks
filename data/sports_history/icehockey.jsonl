@@ -3704,3 +3704,4 @@
 {"id":"2026020556","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797552000,"h":{"n":"Blue Jackets","s":"BJ"},"a":{"n":"Kraken","s":"KRA"},"hs":4,"as":3,"x":{"venue":"Nationwide Arena"}}
 {"id":"2026020557","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797555600,"h":{"n":"Oilers","s":"OIL"},"a":{"n":"Stars","s":"STA"},"hs":5,"as":1,"x":{"venue":"Rogers Place"}}
 {"id":"2026020558","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797559200,"h":{"n":"Mammoth","s":"MAM"},"a":{"n":"Hurricanes","s":"HUR"},"hs":1,"as":0,"x":{"venue":"Delta Center"}}
+{"id":"2026020560","sport":"icehockey","league":"NHL","date":"2026-12-18","ts":1797616800,"h":{"n":"Senators","s":"SEN"},"a":{"n":"Blackhawks","s":"BLA"},"hs":1,"as":5,"x":{"venue":"PSD Bank Dome"}}
