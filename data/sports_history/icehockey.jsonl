@@ -3712,3 +3712,6 @@
 {"id":"2026020564","sport":"icehockey","league":"NHL","date":"2026-12-19","ts":1797642000,"h":{"n":"Wild","s":"WIL"},"a":{"n":"Ducks","s":"DUC"},"hs":3,"as":2,"x":{"venue":"Grand Casino Arena"}}
 {"id":"2026020565","sport":"icehockey","league":"NHL","date":"2026-12-19","ts":1797645600,"h":{"n":"Avalanche","s":"AVA"},"a":{"n":"Hurricanes","s":"HUR"},"hs":3,"as":4,"x":{"venue":"Ball Arena"}}
 {"id":"2026020566","sport":"icehockey","league":"NHL","date":"2026-12-19","ts":1797649200,"h":{"n":"Golden Knights","s":"GK"},"a":{"n":"Islanders","s":"ISL"},"hs":2,"as":3,"x":{"venue":"T-Mobile Arena"}}
+{"id":"2026020567","sport":"icehockey","league":"NHL","date":"2026-12-19","ts":1797699600,"h":{"n":"Devils","s":"DEV"},"a":{"n":"Bruins","s":"BRU"},"hs":5,"as":2,"x":{"venue":"Prudential Center"}}
+{"id":"2026020568","sport":"icehockey","league":"NHL","date":"2026-12-19","ts":1797703200,"h":{"n":"Panthers","s":"PAN"},"a":{"n":"Flames","s":"FLA"},"hs":4,"as":1,"x":{"venue":"Amerant Bank Arena"}}
+{"id":"2026020569","sport":"icehockey","league":"NHL","date":"2026-12-19","ts":1797712200,"h":{"n":"Oilers","s":"OIL"},"a":{"n":"Mammoth","s":"MAM"},"hs":3,"as":2,"x":{"venue":"Rogers Place"}}
