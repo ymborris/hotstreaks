@@ -63,7 +63,7 @@
   "mlb": "2024-03-31",
   "nba": "2024-03-31",
   "nbb": "2024-07-05",
-  "nbl": "2025-11-23",
+  "nbl": "2025-09-24",
   "ncaaf": "2024-03-31",
   "ncaam": "2024-04-01",
   "ncaaw": "2024-04-01",
@@ -75,8 +75,46 @@
   "wnba": "2024-04-01",
   "wta": "2024-04-01"
  },
+ "el_status": {
+  "E": {
+   "entered_at": "2026-12-22T04:32:54+01:00"
+  },
+  "E:E2024": {
+   "fetch_ok": true,
+   "parsed": 0,
+   "raw": 330
+  },
+  "E:E2025": {
+   "fetch_ok": true,
+   "parsed": 0,
+   "raw": 402
+  },
+  "E:E2026": {
+   "fetch_ok": true,
+   "parsed": 0,
+   "raw": 380
+  },
+  "U": {
+   "entered_at": "2026-12-22T04:32:55+01:00"
+  },
+  "U:U2024": {
+   "fetch_ok": true,
+   "parsed": 0,
+   "raw": 196
+  },
+  "U:U2025": {
+   "fetch_ok": true,
+   "parsed": 0,
+   "raw": 195
+  },
+  "U:U2026": {
+   "fetch_ok": true,
+   "parsed": 0,
+   "raw": 224
+  }
+ },
  "hl_status": {
-  "checked_at": "2026-12-22",
+  "checked_at": "2026-12-22T04:32:53+01:00",
   "key_present": false
  }
 }
