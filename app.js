@@ -2920,11 +2920,12 @@
     const pred = fx.prediction;
     if (!pred) return null;
     if (range.any) {
+      // "All margins": the user specifies no winning-margin band.
+      // Either team ranks by the match's best single-band chance;
+      // Home/Away rank by that team's win probability.
       if (finderMode === "home") return pred.winProb?.home ?? null;
       if (finderMode === "away") return pred.winProb?.away ?? null;
-      const sigma = Math.max(1, pred.sigma), mu = pred.expectedDifferential;
-      const tie = normCdf((0.5 - mu) / sigma) - normCdf((-0.5 - mu) / sigma);
-      return Math.max(0, 1 - tie);
+      return pred.mostLikely?.any?.p ?? null;
     }
     if (finderBandIdx >= 0) return pred.probabilities[finderMode][finderBandIdx] ?? null;
     const mu = pred.expectedDifferential, sigma = Math.max(1, pred.sigma);
@@ -2951,7 +2952,7 @@
       if (holder) {
         holder.innerHTML = bands.map((b, i) =>
           `<button type="button" data-finder-band="${i}">${esc(b.label)} pts</button>`).join("") +
-          `<button type="button" data-finder-band="-2">Any range</button>`;
+          `<button type="button" data-finder-band="-2">All margins</button>`;
       }
     }
     document.querySelectorAll("[data-finder-band]").forEach((b) =>
