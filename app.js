@@ -2877,7 +2877,7 @@
     try {
       const p = JSON.parse(localStorage.getItem("hs_margin_finder") || "{}");
       if (FINDER_MODES[p.mode]) finderMode = p.mode;
-      if (Number.isInteger(p.bandIdx) && p.bandIdx >= -1) finderBandIdx = p.bandIdx;
+      if (Number.isInteger(p.bandIdx) && p.bandIdx >= -2) finderBandIdx = p.bandIdx;
       if (Number.isFinite(p.minPct)) finderMinPct = Math.min(80, Math.max(0, p.minPct));
       const lo = $("finderLo"), hi = $("finderHi"), team = $("finderTeam"), min = $("finderMin");
       if (lo && p.lo != null && p.lo !== "") lo.value = p.lo;
@@ -2898,6 +2898,7 @@
   }
 
   function finderRange() {
+    if (finderBandIdx === -2) return { label: "any margin", any: true, lo: 1, hi: null };
     if (finderBandIdx >= 0) {
       const b = (marginData?.bands || [])[finderBandIdx];
       return b ? { label: `${b.label} pts`, lo: b.lo, hi: b.hi }
@@ -2918,6 +2919,13 @@
   function finderProb(fx, range) {
     const pred = fx.prediction;
     if (!pred) return null;
+    if (range.any) {
+      if (finderMode === "home") return pred.winProb?.home ?? null;
+      if (finderMode === "away") return pred.winProb?.away ?? null;
+      const sigma = Math.max(1, pred.sigma), mu = pred.expectedDifferential;
+      const tie = normCdf((0.5 - mu) / sigma) - normCdf((-0.5 - mu) / sigma);
+      return Math.max(0, 1 - tie);
+    }
     if (finderBandIdx >= 0) return pred.probabilities[finderMode][finderBandIdx] ?? null;
     const mu = pred.expectedDifferential, sigma = Math.max(1, pred.sigma);
     const hiE = range.hi == null ? 1000000 : range.hi;
@@ -2942,11 +2950,12 @@
       const holder = $("finderBands");
       if (holder) {
         holder.innerHTML = bands.map((b, i) =>
-          `<button type="button" data-finder-band="${i}">${esc(b.label)} pts</button>`).join("");
+          `<button type="button" data-finder-band="${i}">${esc(b.label)} pts</button>`).join("") +
+          `<button type="button" data-finder-band="-2">Any range</button>`;
       }
     }
     document.querySelectorAll("[data-finder-band]").forEach((b) =>
-      b.classList.toggle("on", finderBandIdx >= 0 && +b.dataset.finderBand === finderBandIdx));
+      b.classList.toggle("on", +b.dataset.finderBand === finderBandIdx));
     const minVal = $("finderMinVal");
     if (minVal) minVal.textContent = `${finderMinPct}%`;
     if (!marginData) {
