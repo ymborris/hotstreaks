@@ -2877,7 +2877,7 @@
     try {
       const p = JSON.parse(localStorage.getItem("hs_margin_finder") || "{}");
       if (FINDER_MODES[p.mode]) finderMode = p.mode;
-      if (Number.isInteger(p.bandIdx) && p.bandIdx >= -2) finderBandIdx = p.bandIdx;
+      if (Number.isInteger(p.bandIdx) && p.bandIdx >= -3) finderBandIdx = p.bandIdx;
       if (Number.isFinite(p.minPct)) finderMinPct = Math.min(80, Math.max(0, p.minPct));
       const lo = $("finderLo"), hi = $("finderHi"), team = $("finderTeam"), min = $("finderMin");
       if (lo && p.lo != null && p.lo !== "") lo.value = p.lo;
@@ -2898,7 +2898,8 @@
   }
 
   function finderRange() {
-    if (finderBandIdx === -2) return { label: "any margin", any: true, lo: 1, hi: null };
+    if (finderBandIdx === -2) return { label: "all margins", any: true, lo: 1, hi: null };
+    if (finderBandIdx === -3) return { label: "any margin", anyMargin: true, lo: 1, hi: null };
     if (finderBandIdx >= 0) {
       const b = (marginData?.bands || [])[finderBandIdx];
       return b ? { label: `${b.label} pts`, lo: b.lo, hi: b.hi }
@@ -2919,12 +2920,18 @@
   function finderProb(fx, range) {
     const pred = fx.prediction;
     if (!pred) return null;
-    if (range.any) {
-      // "All margins": the user specifies no winning-margin band.
-      // Either team ranks by the match's best single-band chance;
-      // Home/Away rank by that team's win probability.
+    if (range.any || range.anyMargin) {
       if (finderMode === "home") return pred.winProb?.home ?? null;
       if (finderMode === "away") return pred.winProb?.away ?? null;
+      if (range.anyMargin) {
+        // "Any margin": win by any size — Either team is the chance
+        // the game produces a winner at all (1 minus the draw chance).
+        const sigma = Math.max(1, pred.sigma), mu = pred.expectedDifferential;
+        const tie = normCdf((0.5 - mu) / sigma) - normCdf((-0.5 - mu) / sigma);
+        return Math.max(0, 1 - tie);
+      }
+      // "All margins": the user specifies no winning-margin band.
+      // Either team ranks by the match's best single-band chance.
       return pred.mostLikely?.any?.p ?? null;
     }
     if (finderBandIdx >= 0) return pred.probabilities[finderMode][finderBandIdx] ?? null;
@@ -2952,7 +2959,8 @@
       if (holder) {
         holder.innerHTML = bands.map((b, i) =>
           `<button type="button" data-finder-band="${i}">${esc(b.label)} pts</button>`).join("") +
-          `<button type="button" data-finder-band="-2">All margins</button>`;
+          `<button type="button" data-finder-band="-2" title="No margin band specified: Either team ranks by each match's best single-band chance; Home/Away by win probability.">All margins</button>` +
+          `<button type="button" data-finder-band="-3" title="Win by any margin, whatever the size: Either team = chance the game is not a draw; Home/Away = win probability.">Any margin</button>`;
       }
     }
     document.querySelectorAll("[data-finder-band]").forEach((b) =>
