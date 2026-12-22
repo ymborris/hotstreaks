@@ -2743,6 +2743,7 @@
   }
 
   let marginWinH = 0, marginStatusFilter = "all", marginSort = "likely";
+  let marginProbFirst = true;  // dedicated secondary: rank by probability within the chosen sort
 
   function syncMarginSegs() {
     document.querySelectorAll("[data-mstatus]").forEach((b) =>
@@ -2751,22 +2752,29 @@
       b.classList.toggle("active", b.dataset.msort === marginSort));
   }
 
+  function syncMarginProbFirst() {
+    const b = $("marginProbFirst");
+    if (b) { b.setAttribute("aria-pressed", String(marginProbFirst)); b.classList.toggle("active", marginProbFirst); }
+  }
+
   function marginFilterLoad() {
     try {
       const p = JSON.parse(localStorage.getItem("hs_margin_filters") || "{}");
       if ([0, 24, 72, 168].includes(+p.winH)) marginWinH = +p.winH;
       if (["all", "upcoming", "started"].includes(p.status)) marginStatusFilter = p.status;
       if (["kickoff", "likely", "closest", "confidence"].includes(p.sort)) marginSort = p.sort;
+      if (typeof p.probFirst === "boolean") marginProbFirst = p.probFirst;
     } catch { /* first visit / private browsing */ }
     const w = $("marginWindow");
     if (w) w.value = String(marginWinH);
     syncMarginSegs();
+    syncMarginProbFirst();
   }
 
   function marginFilterSave() {
     try {
       localStorage.setItem("hs_margin_filters", JSON.stringify({
-        winH: marginWinH, status: marginStatusFilter, sort: marginSort,
+        winH: marginWinH, status: marginStatusFilter, sort: marginSort, probFirst: marginProbFirst,
       }));
     } catch { /* private browsing */ }
   }
@@ -2813,23 +2821,27 @@
         (!dateF || f.date === dateF) &&
         (!q || `${f.home} ${f.away}`.toLowerCase().includes(q));
     });
-    if (marginSort === "likely") {
-      shown.sort((a, b) => marginListTopProb(b) - marginListTopProb(a) || (a.ts || 0) - (b.ts || 0));
-    } else if (marginSort === "closest") {
-      shown.sort((a, b) => Math.abs(a.prediction?.expectedDifferential ?? Infinity) -
-        Math.abs(b.prediction?.expectedDifferential ?? Infinity) || (a.ts || 0) - (b.ts || 0));
+    const byProbList = (a, b) => marginListTopProb(b) - marginListTopProb(a);
+    const byTsList = (a, b) => (a.ts || 0) - (b.ts || 0);
+    let listCmp;
+    if (marginSort === "closest") {
+      listCmp = (a, b) => Math.abs(a.prediction?.expectedDifferential ?? Infinity) - Math.abs(b.prediction?.expectedDifferential ?? Infinity);
     } else if (marginSort === "confidence") {
-      shown.sort((a, b) => (b.prediction?.confidence?.score ?? -1) - (a.prediction?.confidence?.score ?? -1) || (a.ts || 0) - (b.ts || 0));
+      listCmp = (a, b) => (b.prediction?.confidence?.score ?? -1) - (a.prediction?.confidence?.score ?? -1);
+    } else if (marginSort === "kickoff") {
+      listCmp = byTsList;
     } else {
-      shown.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      listCmp = byProbList;
     }
+    shown.sort((a, b) => listCmp(a, b) || (marginProbFirst && marginSort !== "likely" ? byProbList(a, b) : 0) || byTsList(a, b));
     const dq = marginData.dataQuality || {};
     const filterBits = [];
     if (marginWinH) filterBits.push(marginWinH === 24 ? "next 24h" : marginWinH === 72 ? "next 3 days" : "next 7 days");
     if (marginStatusFilter !== "all") filterBits.push(marginStatusFilter);
-    if (marginSort === "likely") filterBits.push("sorted by most likely band");
+    if (marginSort === "likely") filterBits.push("sorted by probability");
     if (marginSort === "closest") filterBits.push("sorted by closest expected margin");
     if (marginSort === "confidence") filterBits.push("sorted by highest data confidence");
+    if (marginProbFirst && marginSort !== "likely") filterBits.push("then by probability");
     meta.textContent = `${shown.length} fixture(s) · built ${marginData.generatedAt || ""} · ` +
       `${dq.historyGames ?? "—"} stored games (as of ${dq.historyAsOf || "—"})` +
       (filterBits.length ? ` · ${filterBits.join(" · ")}` : "");
@@ -2976,22 +2988,25 @@
       if (p == null || p * 100 < finderMinPct) continue;
       rows.push({ fx, p });
     }
+    const byPFx = (a, b) => (a.fx.ts || 0) - (b.fx.ts || 0);
+    let finderCmp;
     if (marginSort === "confidence") {
-      rows.sort((a, b) => (b.fx.prediction?.confidence?.score ?? -1) - (a.fx.prediction?.confidence?.score ?? -1) || b.p - a.p);
+      finderCmp = (a, b) => (b.fx.prediction?.confidence?.score ?? -1) - (a.fx.prediction?.confidence?.score ?? -1);
     } else if (marginSort === "closest") {
-      rows.sort((a, b) => Math.abs(a.fx.prediction?.expectedDifferential ?? Infinity) - Math.abs(b.fx.prediction?.expectedDifferential ?? Infinity) || b.p - a.p);
+      finderCmp = (a, b) => Math.abs(a.fx.prediction?.expectedDifferential ?? Infinity) - Math.abs(b.fx.prediction?.expectedDifferential ?? Infinity);
     } else if (marginSort === "kickoff") {
-      rows.sort((a, b) => (a.fx.ts || 0) - (b.fx.ts || 0));
+      finderCmp = byPFx;
     } else {
-      rows.sort((a, b) => b.p - a.p);
+      finderCmp = (a, b) => b.p - a.p;
     }
+    rows.sort((a, b) => finderCmp(a, b) || (marginProbFirst && marginSort !== "likely" ? b.p - a.p : 0) || byPFx(a, b));
     const shown = rows.slice(0, 50);
     meta.textContent = `${rows.length} upcoming match${rows.length === 1 ? "" : "es"} · ` +
       `${FINDER_MODES[finderMode]} ${range.label} · model probability ≥ ${finderMinPct}%` +
       (team ? ` · involving “${teamRaw}”` : "") +
       (listFiltered ? ` · section filters applied` : "") +
       (rows.length > shown.length ? ` · showing first ${shown.length}` : "") +
-      ` · ordered by ${marginSort === "confidence" ? "data confidence" : marginSort === "closest" ? "closest expected margin" : marginSort === "kickoff" ? "kickoff time" : "probability for this range"}`;
+      ` · ordered by ${marginSort === "confidence" ? "data confidence" : marginSort === "closest" ? "closest expected margin" : marginSort === "kickoff" ? "kickoff time" : "probability for this range"}${marginProbFirst && marginSort !== "likely" ? ", then probability" : ""}`;
     if (!rows.length) {
       results.innerHTML = `<div class="empty">No upcoming matches reach ${finderMinPct}% for “${esc(FINDER_MODES[finderMode])} ${esc(range.label)}”. Lower the minimum probability, pick a wider range, or clear/widen the section filters above.</div>`;
       return;
@@ -3540,13 +3555,17 @@
       }
     });
     $("marginSearch")?.addEventListener("input", () => renderMarginList());
+    $("marginProbFirst")?.addEventListener("click", () => {
+      marginProbFirst = !marginProbFirst;
+      syncMarginProbFirst(); marginFilterSave(); renderMarginList();
+    });
     $("marginReset")?.addEventListener("click", () => {
       if ($("marginLeague")) $("marginLeague").value = "";
       if ($("marginSearch")) $("marginSearch").value = "";
       if ($("marginDate")) $("marginDate").value = "";
       if ($("marginWindow")) $("marginWindow").value = "0";
-      marginWinH = 0; marginStatusFilter = "all"; marginSort = "likely";
-      syncMarginSegs(); marginFilterSave();
+      marginWinH = 0; marginStatusFilter = "all"; marginSort = "likely"; marginProbFirst = true;
+      syncMarginSegs(); syncMarginProbFirst(); marginFilterSave();
       renderMarginList();
     });
     // margin finder controls
