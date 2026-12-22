@@ -2756,7 +2756,7 @@
       const p = JSON.parse(localStorage.getItem("hs_margin_filters") || "{}");
       if ([0, 24, 72, 168].includes(+p.winH)) marginWinH = +p.winH;
       if (["all", "upcoming", "started"].includes(p.status)) marginStatusFilter = p.status;
-      if (["kickoff", "likely", "closest"].includes(p.sort)) marginSort = p.sort;
+      if (["kickoff", "likely", "closest", "confidence"].includes(p.sort)) marginSort = p.sort;
     } catch { /* first visit / private browsing */ }
     const w = $("marginWindow");
     if (w) w.value = String(marginWinH);
@@ -2818,6 +2818,8 @@
     } else if (marginSort === "closest") {
       shown.sort((a, b) => Math.abs(a.prediction?.expectedDifferential ?? Infinity) -
         Math.abs(b.prediction?.expectedDifferential ?? Infinity) || (a.ts || 0) - (b.ts || 0));
+    } else if (marginSort === "confidence") {
+      shown.sort((a, b) => (b.prediction?.confidence?.score ?? -1) - (a.prediction?.confidence?.score ?? -1) || (a.ts || 0) - (b.ts || 0));
     } else {
       shown.sort((a, b) => (a.ts || 0) - (b.ts || 0));
     }
@@ -2827,6 +2829,7 @@
     if (marginStatusFilter !== "all") filterBits.push(marginStatusFilter);
     if (marginSort === "likely") filterBits.push("sorted by most likely band");
     if (marginSort === "closest") filterBits.push("sorted by closest expected margin");
+    if (marginSort === "confidence") filterBits.push("sorted by highest data confidence");
     meta.textContent = `${shown.length} fixture(s) · built ${marginData.generatedAt || ""} · ` +
       `${dq.historyGames ?? "—"} stored games (as of ${dq.historyAsOf || "—"})` +
       (filterBits.length ? ` · ${filterBits.join(" · ")}` : "");
@@ -2838,7 +2841,7 @@
         return `<div class="mcard margin-card" data-margin-open="${esc(f.key)}" role="button" tabindex="0">
           <div class="mcard-top"><span class="lg-tag">🏀 ${esc(f.league)}</span>
             <span>${esc(f.kickoffLabel || f.date || "")}</span>
-            ${p ? `<span class="mg-conf ${esc(p.confidence.label)}" style="margin-left:auto">confidence ${esc(p.confidence.label)} ${p.confidence.score}</span>` : ""}
+            ${p ? `<span class="mg-conf ${esc(p.confidence.label)}" style="margin-left:auto">data confidence ${esc(p.confidence.label)} (${p.confidence.score}/100)</span>` : ""}
           </div>
           <div class="mcard-teams"><span>${esc(f.home)}</span><span class="vs">vs</span><span>${esc(f.away)}</span></div>
           ${p ? marginExpectedLine(f)
@@ -2994,7 +2997,7 @@
           <span>${esc(fx.kickoffLabel || fx.date || "")}</span>
           ${isTop
             ? `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">★ most likely range</span>`
-            : `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">confidence ${esc(pred.confidence.label)} ${pred.confidence.score}</span>`}
+            : `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">data confidence ${esc(pred.confidence.label)} (${pred.confidence.score}/100)</span>`}
         </div>
         <div class="mcard-teams"><span>${esc(fx.home)}</span><span class="vs">vs</span><span>${esc(fx.away)}</span></div>
         <div class="mg-finder-line">
