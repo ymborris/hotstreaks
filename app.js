@@ -2728,16 +2728,6 @@
   }
   const marginOddsKey = (fx, mode, label) => `${fx.key}|${mode}|${label}`;
 
-  function marginTotalOddsAll() {
-    try { return JSON.parse(localStorage.getItem("hs_margin_total_odds") || "{}"); }
-    catch { return {}; }
-  }
-  function marginTotalOddsSet(k, v) {
-    const o = marginTotalOddsAll();
-    if (v) o[k] = v; else delete o[k];
-    try { localStorage.setItem("hs_margin_total_odds", JSON.stringify(o)); } catch { /* private browsing */ }
-  }
-  const marginTotalOddsKey = (fx, label) => `${fx.key}|total|${label}`;
 
   function marginFixture(key) {
     return marginData ? (marginData.fixtures || []).find((f) => f.key === key) : null;
@@ -2888,6 +2878,7 @@
     }
     if (!marginPanelsBuilt) { renderMarginPanels(); marginPanelsBuilt = true; }
     renderMarginFinder();
+    renderMarginTotals();
   }
 
   /* ------------------------------------------------ margin finder --- */
@@ -2895,6 +2886,13 @@
     any: "Either team wins by", home: "Home team wins by", away: "Away team wins by",
   };
   let finderMode = "any", finderBandIdx = 0, finderMinPct = 25, finderBandsKey = "";
+  let totalsBandIdx = -2, totalsMinPct = 15;  // total-points finder (panel above the margin finder)
+  const TOTAL_BANDS = (() => {
+    const out = [{ label: "≤130", lo: null, hi: 130 }];
+    for (let lo = 131; lo <= 241; lo += 10) out.push({ label: `${lo}–${lo + 9}`, lo, hi: lo + 9 });
+    out.push({ label: "251+", lo: 251, hi: null });
+    return out;
+  })();
 
   function finderLoadPrefs() {
     try {
@@ -3078,6 +3076,171 @@
           <span class="mg-bar" style="flex:1"><i style="width:${Math.min(100, p * 100)}%"></i></span>
         </div>
         <div class="mg-line">${esc(FINDER_MODES[finderMode])} <b>${esc(range.label)}</b> · expected margin <b>${esc(pred.expectedDifferential >= 0 ? fx.home : fx.away)} by ${mgNum(Math.abs(pred.expectedDifferential))} pts</b> · <b>Open analysis →</b></div>
+      </div>`;
+    }).join("");
+  }
+
+  function marginTotalsLoadPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem("hs_margin_totals") || "{}");
+      if (Number.isInteger(p.bandIdx) && p.bandIdx >= -2 && p.bandIdx < TOTAL_BANDS.length) totalsBandIdx = p.bandIdx;
+      if (Number.isFinite(p.minPct)) totalsMinPct = Math.min(80, Math.max(0, p.minPct));
+      const lo = $("totalsLo"), hi = $("totalsHi"), team = $("totalsTeam"), min = $("totalsMin");
+      if (lo && p.lo != null && p.lo !== "") lo.value = p.lo;
+      if (hi && p.hi !== undefined) hi.value = p.hi ?? "";
+      if (team && p.team) team.value = p.team;
+      if (min) min.value = totalsMinPct;
+    } catch { /* private browsing / first visit */ }
+  }
+
+  function marginTotalsSavePrefs() {
+    try {
+      localStorage.setItem("hs_margin_totals", JSON.stringify({
+        bandIdx: totalsBandIdx, minPct: totalsMinPct,
+        lo: $("totalsLo")?.value ?? "", hi: $("totalsHi")?.value ?? "",
+        team: $("totalsTeam")?.value ?? "",
+      }));
+    } catch { /* private browsing */ }
+  }
+
+  function totalsRange() {
+    if (totalsBandIdx === -2) return { label: "all totals", any: true };
+    if (totalsBandIdx >= 0) {
+      const b = TOTAL_BANDS[totalsBandIdx];
+      return b ? { label: `${b.label} pts`, lo: b.lo, hi: b.hi }
+               : { error: "That total-points band is not available." };
+    }
+    const lo = Number($("totalsLo")?.value);
+    const hiRaw = ($("totalsHi")?.value || "").trim();
+    const hi = hiRaw === "" ? null : Number(hiRaw);
+    if (!Number.isInteger(lo) || lo < 1 || lo > 400) {
+      return { error: "Custom range: enter a minimum total of at least 1 point." };
+    }
+    if (hi != null && (!Number.isInteger(hi) || hi < lo || hi > 500)) {
+      return { error: "Custom range: the maximum must be a whole number of points, at least the minimum — or leave it blank for no upper limit." };
+    }
+    return { label: hi == null ? `${lo}+ pts` : `${lo}–${hi} pts`, lo, hi };
+  }
+
+  function totalsBandProb(mu, sigma, lo, hi) {
+    const pLo = lo == null ? 0 : normCdf((lo - 0.5 - mu) / sigma);
+    const pHi = hi == null ? 1 : normCdf((hi + 0.5 - mu) / sigma);
+    return Math.max(0, pHi - pLo);
+  }
+
+  function totalsFixtureMuSigma(fx) {
+    const pred = fx.prediction;
+    if (!pred) return null;
+    const mu = Number(pred.expectedTotal ?? (Number(pred.expectedPointsHome) + Number(pred.expectedPointsAway)));
+    const league = (marginData.leagues || {})[fx.league] || {};
+    const sigma = Number(pred.sigmaTotal || league.sdTotal || 0);
+    return (mu > 0 && sigma > 0) ? { mu, sigma } : null;
+  }
+
+  function totalsTopBand(mu, sigma) {
+    let top = null;
+    for (const b of TOTAL_BANDS) {
+      if (b.lo == null || b.hi == null) continue;  // open-ended tails are not 10-point ranges
+      const p = totalsBandProb(mu, sigma, b.lo, b.hi);
+      if (!top || p > top.p) top = { ...b, p };
+    }
+    return top;
+  }
+
+  function renderMarginTotals() {
+    const results = $("totalsResults"), meta = $("totalsMeta");
+    if (!results) return;
+    const holder = $("totalsBands");
+    if (holder && !holder.dataset.built) {
+      holder.dataset.built = "1";
+      holder.innerHTML = TOTAL_BANDS.map((b, i) =>
+        `<button type="button" data-totals-band="${i}">${esc(b.label)} pts</button>`).join("") +
+        `<button type="button" data-totals-band="-2" title="No total band specified: matches rank by their most likely 10-point total range probability.">All totals</button>`;
+    }
+    document.querySelectorAll("[data-totals-band]").forEach((b) =>
+      b.classList.toggle("on", +b.dataset.totalsBand === totalsBandIdx));
+    const minVal = $("totalsMinVal");
+    if (minVal) minVal.textContent = `${totalsMinPct}%`;
+    if (!marginData) {
+      meta.textContent = "";
+      results.innerHTML = marginLoadError
+        ? `<div class="empty">Winning-margin data could not be loaded (data/margin.json is rebuilt nightly).</div>`
+        : `<div class="empty">Loading winning-margin analysis…</div>`;
+      return;
+    }
+    const range = totalsRange();
+    if (range.error) {
+      meta.textContent = "";
+      results.innerHTML = `<div class="empty">${esc(range.error)}</div>`;
+      return;
+    }
+    const teamRaw = ($("totalsTeam")?.value || "").trim();
+    const team = teamRaw.toLowerCase();
+    // Same section filters and Sort as the winning-margin finder below.
+    const lgF = $("marginLeague")?.value || "";
+    const qF = ($("marginSearch")?.value || "").trim().toLowerCase();
+    const dtF = $("marginDate")?.value || "";
+    const nowSec = Date.now() / 1000;
+    const listFiltered = !!(lgF || qF || dtF || marginWinH > 0 || marginStatusFilter !== "all");
+    const rows = [];
+    for (const fx of marginData.fixtures || []) {
+      if (!fx.prediction) continue;
+      if (team && !`${fx.home} ${fx.away}`.toLowerCase().includes(team)) continue;
+      if (lgF && fx.league !== lgF) continue;
+      if (qF && !`${fx.home} ${fx.away}`.toLowerCase().includes(qF)) continue;
+      if (dtF && fx.date !== dtF) continue;
+      const t = fx.ts || 0;
+      if (marginStatusFilter === "upcoming" && !(t > nowSec)) continue;
+      if (marginStatusFilter === "started" && !(t <= nowSec)) continue;
+      if (marginWinH > 0 && !(t > nowSec && t - nowSec <= marginWinH * 3600)) continue;
+      const ms = totalsFixtureMuSigma(fx);
+      if (!ms) continue;
+      const p = range.any ? totalsTopBand(ms.mu, ms.sigma).p
+        : totalsBandProb(ms.mu, ms.sigma, range.lo, range.hi);
+      if (p == null || p * 100 < totalsMinPct) continue;
+      rows.push({ fx, p, mu: ms.mu, sigma: ms.sigma });
+    }
+    const byTsFx = (a, b) => (a.fx.ts || 0) - (b.fx.ts || 0);
+    let totalsCmp;
+    if (marginSort === "confidence") {
+      totalsCmp = (a, b) => (b.fx.prediction?.confidence?.score ?? -1) - (a.fx.prediction?.confidence?.score ?? -1);
+    } else if (marginSort === "closest") {
+      totalsCmp = (a, b) => Math.abs(a.fx.prediction?.expectedDifferential ?? Infinity) - Math.abs(b.fx.prediction?.expectedDifferential ?? Infinity);
+    } else if (marginSort === "kickoff") {
+      totalsCmp = byTsFx;
+    } else {
+      totalsCmp = (a, b) => b.p - a.p;
+    }
+    rows.sort((a, b) => totalsCmp(a, b) || (marginProbFirst && marginSort !== "likely" ? b.p - a.p : 0) || byTsFx(a, b));
+    const shown = rows.slice(0, 50);
+    meta.textContent = `${rows.length} upcoming match${rows.length === 1 ? "" : "es"} · ` +
+      (range.any ? "All totals — ranked by each match's most likely total range" : `Total points ${range.label}`) +
+      ` · model probability ≥ ${totalsMinPct}%` +
+      (team ? ` · involving “${teamRaw}”` : "") +
+      (listFiltered ? ` · section filters applied` : "") +
+      (rows.length > shown.length ? ` · showing first ${shown.length}` : "") +
+      ` · ordered by ${marginSort === "confidence" ? "data confidence" : marginSort === "closest" ? "closest expected margin" : marginSort === "kickoff" ? "kickoff time" : "probability for this range"}${marginProbFirst && marginSort !== "likely" ? ", then probability" : ""}`;
+    if (!rows.length) {
+      results.innerHTML = `<div class="empty">No upcoming matches reach ${totalsMinPct}% for “${esc(range.any ? "all totals" : range.label)}”. Lower the minimum probability, pick a wider total range, or clear/widen the section filters below.</div>`;
+      return;
+    }
+    results.innerHTML = shown.map(({ fx, p, mu, sigma }) => {
+      const pred = fx.prediction;
+      const top = totalsTopBand(mu, sigma);
+      const isTop = totalsBandIdx >= 0 && top.label === TOTAL_BANDS[totalsBandIdx]?.label;
+      return `<div class="mcard margin-card mg-finder-hit" data-margin-open="${esc(fx.key)}" role="button" tabindex="0">
+        <div class="mcard-top"><span class="lg-tag">🏀 ${esc(fx.league)}</span>
+          <span>${esc(fx.kickoffLabel || fx.date || "")}</span>
+          ${isTop
+            ? `<span class="mg-conf" style="margin-left:auto">★ most likely total range</span> <span class="mg-conf ${esc(pred.confidence.label)}">data confidence ${esc(pred.confidence.label)} (${pred.confidence.score}/100)</span>`
+            : `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">data confidence ${esc(pred.confidence.label)} (${pred.confidence.score}/100)</span>`}
+        </div>
+        <div class="mcard-teams"><span>${esc(fx.home)}</span><span class="vs">vs</span><span>${esc(fx.away)}</span></div>
+        <div class="mg-finder-line">
+          <span class="mg-finder-pct">${mgPct(p, 0)}</span>
+          <span class="mg-bar" style="flex:1"><i style="width:${Math.min(100, p * 100)}%"></i></span>
+        </div>
+        <div class="mg-line">Total points <b>${range.any ? "all totals (best range)" : esc(range.label)}</b> · expected total <b>${mgNum(mu, 0)} pts</b> · most likely range <b>${esc(top.label)} pts</b> (${mgPct(top.p)}) · <b>Open analysis →</b></div>
       </div>`;
     }).join("");
   }
@@ -3291,119 +3454,6 @@
       ${rows}</div>`;
   }
 
-  // Total match points (both teams combined): 10-point bands centred
-  // on the model's expected total, mirroring a bookmaker's "point
-  // range" market. Probabilities from a normal curve at (expected
-  // total, sigmaTotal) with continuity correction; the bands plus
-  // the two tails partition the whole range, so they sum to 1.
-  function marginTotalBands(mu, sigma) {
-    const step = 10;
-    const firstHi = Math.max(step, Math.floor((mu - 50) / step) * step);
-    const lastHi = Math.max(firstHi, Math.ceil((mu + 50) / step) * step);
-    const bands = [{ label: `≤${firstHi - step}`, lo: null, hi: firstHi - step }];
-    for (let hi = firstHi; hi <= lastHi; hi += step) {
-      bands.push({ label: `${hi - step + 1}–${hi}`, lo: hi - step + 1, hi });
-    }
-    bands.push({ label: `${lastHi + 1}+`, lo: lastHi + 1, hi: null });
-    return bands.map((b) => {
-      const pLo = b.lo == null ? 0 : normCdf((b.lo - 0.5 - mu) / sigma);
-      const pHi = b.hi == null ? 1 : normCdf((b.hi + 0.5 - mu) / sigma);
-      return { ...b, p: Math.max(0, pHi - pLo) };
-    });
-  }
-
-  function marginTotalSectionHtml(fx) {
-    const pred = fx.prediction;
-    if (!pred) return "";
-    const homePts = Number(pred.expectedPointsHome), awayPts = Number(pred.expectedPointsAway);
-    const mu = Number(pred.expectedTotal ?? (homePts + awayPts));
-    const league = (marginData.leagues || {})[fx.league] || {};
-    const sigma = Number(pred.sigmaTotal || league.sdTotal || 0);
-    if (!(mu > 0) || !(sigma > 0)) return "";
-    const bands = marginTotalBands(mu, sigma);
-    const top = bands.reduce((x, b) => (b.p > x.p ? b : x), bands[0]);
-    const split = Number.isFinite(homePts) && Number.isFinite(awayPts)
-      ? ` (${esc(fx.home)} ${mgNum(homePts, 0)} + ${esc(fx.away)} ${mgNum(awayPts, 0)})` : "";
-    const oddsAll = marginTotalOddsAll();
-    const rows = bands.map((b, i) => {
-      const stored = oddsAll[marginTotalOddsKey(fx, b.label)] || "";
-      return `<tr data-total-row="${i}">
-        <td><b>${esc(b.label)} pts</b></td>
-        <td class="prob">${mgPct(b.p)}</td>
-        <td><span class="mg-bar"><i style="width:${Math.min(100, b.p * 100)}%"></i></span></td>
-        <td><input class="mg-odds-input" type="number" min="1.01" step="any" inputmode="decimal"
-             data-total-odds="${i}" data-total-label="${esc(b.label)}" value="${esc(stored)}" placeholder="odds" aria-label="Bookmaker odds for total points ${esc(b.label)} points" /></td>
-        <td class="num mg-tot-implied">—</td>
-        <td class="num mg-tot-fair">—</td>
-        <td class="num mg-tot-ev">—</td>
-        <td class="mg-tot-assess none">no price entered</td>
-      </tr>`;
-    }).join("");
-    return `<div class="margin-panel" id="mgTotalPanel">
-      <h3>🎯 Total match points range</h3>
-      <p class="margin-small">Both teams' points added together — the same kind of market as a bookmaker's
-      "point range" section. Expected total <b>${mgNum(mu, 0)} pts</b>${split},
-      spread σ ${mgNum(sigma)} pts; most likely range <b>${esc(top.label)} pts</b> (${mgPct(top.p)}).
-      Bands are 10-point ranges around the expected total. Type the book's odds to compare,
-      exactly as in the winning-margin table above (implied = 1 ÷ odds; fair removes the overround across this set; EV per unit stake = probability × odds − 1).</p>
-      <div class="mg-table-wrap"><table class="mg-table">
-        <thead><tr><th>Total points</th><th>Model probability</th><th></th><th>Bookmaker odds (you enter)</th><th>Implied</th><th>Fair (no-vig)</th><th>EV / unit stake</th><th>Assessment</th></tr></thead>
-        <tbody id="mgTotalBody">${rows}</tbody></table></div>
-      <div id="mgTotalOverround" class="margin-small" aria-live="polite"></div>
-    </div>`;
-  }
-
-  function refreshMarginTotalCells() {
-    const fx = marginFixture(marginCurrentKey);
-    const body = $("mgTotalBody");
-    if (!fx || !fx.prediction || !body) return;
-    const pred = fx.prediction;
-    const homePts = Number(pred.expectedPointsHome), awayPts = Number(pred.expectedPointsAway);
-    const mu = Number(pred.expectedTotal ?? (homePts + awayPts));
-    const league = (marginData.leagues || {})[fx.league] || {};
-    const sigma = Number(pred.sigmaTotal || league.sdTotal || 0);
-    if (!(mu > 0) || !(sigma > 0)) return;
-    const probs = marginTotalBands(mu, sigma).map((b) => b.p);
-    const inputs = [...body.querySelectorAll("[data-total-odds]")];
-    const odds = inputs.map((el) => {
-      const v = parseFloat(el.value);
-      return Number.isFinite(v) && v > 1 ? v : null;
-    });
-    const implied = odds.map((o) => (o ? 1 / o : null));
-    const entered = implied.filter((x) => x != null);
-    const allEntered = entered.length === probs.length && probs.length > 0;
-    const sumImplied = entered.reduce((x, b) => x + b, 0);
-    inputs.forEach((el, i) => {
-      const tr = el.closest("tr");
-      const p = probs[i];
-      const cellImp = tr.querySelector(".mg-tot-implied");
-      const cellFair = tr.querySelector(".mg-tot-fair");
-      const cellEv = tr.querySelector(".mg-tot-ev");
-      const cellAs = tr.querySelector(".mg-tot-assess");
-      if (!odds[i]) {
-        cellImp.textContent = "—"; cellFair.textContent = "—"; cellEv.textContent = "—";
-        cellAs.textContent = el.value ? "enter odds > 1" : "no price entered";
-        cellAs.className = "mg-tot-assess none";
-        return;
-      }
-      cellImp.textContent = mgPct(implied[i]);
-      cellFair.textContent = allEntered ? mgPct(implied[i] / sumImplied) : "enter all rows";
-      const ev = p * odds[i] - 1;
-      cellEv.textContent = mgSigned(ev, 2);
-      if (ev > 0) { cellAs.textContent = "positive EV at entered price"; cellAs.className = "mg-tot-assess good"; }
-      else if (ev < 0) { cellAs.textContent = "below break-even"; cellAs.className = "mg-tot-assess bad"; }
-      else { cellAs.textContent = "exactly break-even"; cellAs.className = "mg-tot-assess none"; }
-    });
-    const over = $("mgTotalOverround");
-    if (over) {
-      over.textContent = allEntered
-        ? `Entered total-points set sums to ${mgPct(sumImplied)} implied (overround ${mgSigned(sumImplied - 1, 3)} as a fraction, i.e. ${(sumImplied * 100 - 100).toFixed(1)}%). Fair probabilities above divide out that overround. EV uses the raw entered odds.`
-        : entered.length
-          ? `Overround can only be calculated once every total-points band has odds (${entered.length}/${probs.length} entered).`
-          : "";
-    }
-  }
-
   function renderMarginMatch() {
     const box = $("marginMatchBody");
     if (!box) return;
@@ -3481,7 +3531,6 @@
         </div>
         <div id="mgTableBox">${marginTableHtml(fx)}</div>
       </div>
-      ${marginTotalSectionHtml(fx)}
       <details class="margin-panel">
         <summary>Custom margin bands</summary>
         <p class="margin-small">Bookmaker markets vary. Bands must start at 1, run contiguously, and end open-ended.
@@ -3537,7 +3586,6 @@
       renderMarginMatch();
     });
     refreshMarginValueCells();
-    refreshMarginTotalCells();
   }
 
   function openMarginMatch(key, fromView, trigger) {
@@ -3567,12 +3615,11 @@
         return;
       }
       const p = fx.prediction;
-      const totalPts = p ? Number(p.expectedTotal ?? (Number(p.expectedPointsHome) + Number(p.expectedPointsAway))) : NaN;
       slot.innerHTML = `<div class="ot-section"><h4>📏 Winning margin</h4>
         ${p ? `<div class="margin-small" style="color:var(--text)">Expected margin: <b>${esc(p.expectedDifferential >= 0 ? fx.home : fx.away)} by ${mgNum(Math.abs(p.expectedDifferential))} pts</b> ·
           most likely (either team) <b>${esc(p.mostLikely.any.bandLabel)} pts</b> (${mgPct(p.mostLikely.any.p)}) ·
           home win ${mgPct(p.winProb.home, 0)} / away ${mgPct(p.winProb.away, 0)} ·
-          ${totalPts > 0 ? `expected total <b>${mgNum(totalPts, 0)} pts</b> · ` : ""}confidence ${esc(p.confidence.label)} (${p.confidence.score}/100, data quality)</div>`
+          confidence ${esc(p.confidence.label)} (${p.confidence.score}/100, data quality)</div>`
           : `<div class="margin-small" style="color:var(--text)">No estimate yet — ${esc(fx.unavailableReason || "insufficient history in this competition")}.</div>`}
         <button class="chip" type="button" data-margin-open="${esc(fx.key)}" style="margin-top:8px">Open winning-margin analysis →</button>
       </div>`;
@@ -3736,6 +3783,7 @@
     });
     // margin finder controls
     finderLoadPrefs();
+    marginTotalsLoadPrefs();
     document.addEventListener("click", (e) => {
       const seg = e.target.closest("[data-finder-mode]");
       if (seg) {
@@ -3763,6 +3811,28 @@
       });
     }
     renderMarginFinder();
+    // total-points finder controls (panel above the margin finder)
+    document.addEventListener("click", (e) => {
+      const pill = e.target.closest("[data-totals-band]");
+      if (pill) {
+        totalsBandIdx = +pill.dataset.totalsBand;
+        marginTotalsSavePrefs(); renderMarginTotals();
+      }
+    });
+    $("totalsMin")?.addEventListener("input", (e) => {
+      totalsMinPct = +e.target.value;
+      marginTotalsSavePrefs(); renderMarginTotals();
+    });
+    $("totalsTeam")?.addEventListener("input", () => {
+      marginTotalsSavePrefs(); renderMarginTotals();
+    });
+    for (const id of ["totalsLo", "totalsHi"]) {
+      $(id)?.addEventListener("input", () => {
+        totalsBandIdx = -1;
+        marginTotalsSavePrefs(); renderMarginTotals();
+      });
+    }
+    renderMarginTotals();
     // keyboard: Enter/Space opens a margin card like a click
     document.addEventListener("keydown", (e) => {
       if ((e.key === "Enter" || e.key === " ") && e.target?.matches?.("[data-margin-open]") &&
@@ -3788,13 +3858,6 @@
       }
     });
     document.addEventListener("input", (e) => {
-      if (e.target.matches?.("[data-total-odds]")) {
-        const fx = marginFixture(marginCurrentKey);
-        if (!fx) return;
-        marginTotalOddsSet(marginTotalOddsKey(fx, e.target.dataset.totalLabel), e.target.value.trim() || null);
-        refreshMarginTotalCells();
-        return;
-      }
       if (e.target.matches?.("[data-margin-odds]")) {
         const fx = marginFixture(marginCurrentKey);
         if (!fx) return;

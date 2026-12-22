@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=margin-totalcard" />
+  <link rel="stylesheet" href="app.css?v=margin-totalspanel" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -689,6 +689,33 @@ tr:hover td { background: #171b24; }
         results, competition by competition. No bookmaker odds are invented:
         value and EV appear only against odds you type in yourself.
       </div>
+
+      <section class="margin-panel" id="marginTotalsPanel">
+        <h3>🎯 Total match points range — upcoming matches that fit a total-points range</h3>
+        <p class="margin-small">
+          Both teams' points added together — the same kind of market as a bookmaker's "point range" section,
+          sitting above the winning-margin finder below. Choose the <b>total points</b> range, then see the
+          upcoming matches ordered by the section Sort control (by default, the model's probability for that
+          exact total range). Tap any match to open its winning-margin analysis. The big % on each card is the
+          chance of <b>your chosen total range</b>; "data confidence (x/100)" is the same on every card for that
+          match, whatever range you pick — it measures data backing, not the range's chance.
+        </p>
+        <div class="mg-finder-row">
+          <span class="mg-finder-label" id="totalsBandLabel">Total points</span>
+          <div class="mg-pills" id="totalsBands" role="group" aria-labelledby="totalsBandLabel"></div>
+          <span class="mg-finder-custom"><label>Custom
+            <input class="mg-odds-input" id="totalsLo" type="number" min="1" step="1" inputmode="numeric" value="200" aria-label="Custom minimum total points" />–<input class="mg-odds-input" id="totalsHi" type="number" min="1" step="1" inputmode="numeric" value="219" aria-label="Custom maximum total points. Leave blank for no upper limit" /> pts</label></span>
+        </div>
+        <div class="mg-finder-row">
+          <label class="mg-finder-label" for="totalsTeam">Team (optional)</label>
+          <input class="search mg-finder-team" id="totalsTeam" type="search" placeholder="e.g. Lakers" autocomplete="off" />
+          <label class="mg-finder-label" for="totalsMin">Min. probability</label>
+          <input id="totalsMin" type="range" min="0" max="80" step="5" value="15" aria-label="Minimum model probability in percent for the chosen total range" />
+          <b id="totalsMinVal" class="mg-finder-minval">15%</b>
+        </div>
+        <div id="totalsMeta" class="margin-meta" aria-live="polite"></div>
+        <div id="totalsResults"><div class="empty">Loading winning-margin analysis…</div></div>
+      </section>
 
       <section class="margin-panel" id="marginFinderPanel">
         <h3>🔎 Margin finder — upcoming matches that fit a winning-margin range</h3>
@@ -2076,7 +2103,7 @@ window.HS_DASH = { closeFilters: closeStreakFilters, ensureStreaks, selectSport 
   </script>
   <!-- the app itself: home feed, outlook, AI chain (loaded after the dash
        inline script so window.HS_DASH is always defined first) -->
-  <script src="flex.js?v=margin-totalcard"></script>
-  <script src="app.js?v=margin-totalcard"></script>
+  <script src="flex.js?v=margin-totalspanel"></script>
+  <script src="app.js?v=margin-totalspanel"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
