@@ -805,6 +805,20 @@ def _el_parse_game(g, code: str, season: str, idx: int):
             "round": str(g.get("round") or g.get("roundName") or "")}
 
 
+def _el_shape(v, depth: int = 0):
+    """Compact structural sketch of a raw feed value (keys + short
+    scalar samples) for state-file diagnostics."""
+    if depth > 3:
+        return type(v).__name__
+    if isinstance(v, dict):
+        return {k: _el_shape(x, depth + 1) for k, x in list(v.items())[:24]}
+    if isinstance(v, list):
+        return ["list", len(v), _el_shape(v[0], depth + 1) if v else None]
+    if isinstance(v, str):
+        return f"str:{v[:24]}"
+    return v
+
+
 def _euroleague_ensure(code: str) -> dict[str, list[dict]]:
     """Crash-guarded entry point for the season sync: records entry
     (and any failure) into state el_status so a silent provider
@@ -844,6 +858,8 @@ def _euroleague_ensure_inner(code: str) -> dict[str, list[dict]]:
         for sc in sorted(codes, reverse=True)[:EL_SEASONS]:
             payload = _el_get(f"{EL_BASE}/{code}/seasons/{sc}/games")
             raw = _el_list(payload)
+            if raw and isinstance(_STATE, dict) and f"{code}:sample" not in _STATE.get("el_status", {}):
+                _STATE.setdefault("el_status", {})[f"{code}:sample"] = _el_shape(raw[0])
             parsed = [p for i, g in enumerate(raw)
                       if (p := _el_parse_game(g, code, sc, i))]
             seasons[sc] = parsed
