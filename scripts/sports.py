@@ -940,7 +940,11 @@ def euroleague_upcoming(lgkey: str) -> dict[str, list[dict]]:
 # key-gated. ESPN does not serve these leagues (catalogue stubs or
 # absent -- probed 2026-12-22) and Sofascore blocks datacentre IPs.
 # The key lives in the HIGHLIGHTLY_API_KEY env var (a GitHub Actions
-# secret); without it every function below no-ops, so registering a
+# secret); without it these leagues no-op. Provider diagnostics
+# (key presence, host, quota, resolved ids) persist into
+# data/sports_state.json hl_status/el_status -- check there first
+# when a league shows no data. Without a key every function below
+# no-ops, so registering a
 # league can never break the run. Quota pacing: league ids + season
 # lists resolve once into state, completed seasons fetch once then are
 # skipped, the current season refetches nightly (pages of 100), and a
