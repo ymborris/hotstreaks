@@ -904,7 +904,8 @@ _HL_CACHE: dict[str, dict[int, list[dict]]] = {}
 _HL_LOCK = threading.Lock()
 _HL_DISABLED = False
 _HL_REMAINING = None
-STATE = None                  # set by main(); persists HL discovery/sync state
+_STATE = None                 # set by main(); persists HL discovery/sync state
+# (NB: STATE above is the state-file PATH constant -- do not clobber it)
 
 
 def _hl_get_json(url: str):
@@ -980,7 +981,7 @@ def _hl_resolve(lgkey: str):
     if not os.environ.get("HIGHLIGHTLY_API_KEY") or _HL_DISABLED:
         return None
     spec = _BB_BY_KEY.get(lgkey) or {}
-    st = STATE if isinstance(STATE, dict) else {}
+    st = _STATE if isinstance(_STATE, dict) else {}
     store = st.setdefault("hl_leagues", {})
     entry = store.get(lgkey) or {}
     if entry.get("id") and entry.get("seasons"):
@@ -1020,8 +1021,8 @@ def _hl_resolve(lgkey: str):
     else:
         return None
     store[lgkey] = entry
-    if STATE is not None:
-        save_state(STATE)
+    if _STATE is not None:
+        save_state(_STATE)
     return entry if entry.get("id") else None
 
 
@@ -1091,7 +1092,7 @@ def _highlightly_ensure(lgkey: str) -> dict[int, list[dict]]:
         info = _hl_resolve(lgkey)
         if not info:
             return out
-        st = STATE if isinstance(STATE, dict) else {}
+        st = _STATE if isinstance(_STATE, dict) else {}
         synced = set(st.setdefault("hl_synced", {}).get(lgkey) or [])
         for si, season in enumerate(info["seasons"][:HL_SEASONS]):
             if si > 0 and season in synced:
@@ -1104,8 +1105,8 @@ def _highlightly_ensure(lgkey: str) -> dict[int, list[dict]]:
             if si > 0:
                 synced.add(season)
                 st["hl_synced"][lgkey] = sorted(synced)
-                if STATE is not None:
-                    save_state(STATE)
+                if _STATE is not None:
+                    save_state(_STATE)
         return out
 
 
@@ -1900,8 +1901,8 @@ def main() -> int:
     today = datetime.now(WAT).date()
     os.makedirs(DATA, exist_ok=True)
     state = load_state()
-    global STATE
-    STATE = state
+    global _STATE
+    _STATE = state
     log(f"multi-sport pipeline — mode={args.mode}")
 
     sports_out: dict[str, dict] = {}

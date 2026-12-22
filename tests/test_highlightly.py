@@ -77,7 +77,7 @@ class HLBase(unittest.TestCase):
         sports._HL_CACHE.clear()
         sports._HL_DISABLED = False
         sports._HL_REMAINING = None
-        sports.STATE = {}
+        sports._STATE = {}
         sports.save_state = lambda st: None   # never touch the real state file in tests
 
     def tearDown(self):
@@ -86,7 +86,7 @@ class HLBase(unittest.TestCase):
         sports._HL_CACHE.clear()
         sports._HL_DISABLED = False
         sports._HL_REMAINING = None
-        sports.STATE = None
+        sports._STATE = None
         if self._orig_env is None:
             os.environ.pop("HIGHLIGHTLY_API_KEY", None)
         else:
@@ -136,7 +136,7 @@ class TestNoKeyGate(HLBase):
         self.assertEqual(sports.highlightly_upcoming("acb"), {})
         self.assertIsNone(sports._hl_resolve("acb"))
         # nothing recorded in state: adding the secret later works at once
-        self.assertEqual(sports.STATE, {})
+        self.assertEqual(sports._STATE, {})
 
 
 class TestPickLeague(HLBase):
@@ -256,7 +256,7 @@ class TestFetchAndEnsure(HLBase):
         self.assertEqual(len(fake.urls_with("/leagues")), 1)   # second call from cache
 
     def test_completed_season_skipped(self):
-        sports.STATE = {"hl_leagues": {"acb": {"id": 1635, "seasons": [2026, 2025]}},
+        sports._STATE = {"hl_leagues": {"acb": {"id": 1635, "seasons": [2026, 2025]}},
                         "hl_synced": {"acb": [2025]}}
         fake = FakeHTTP(pages={
             (1635, 2026, 0): {"data": [match(id=7)],
@@ -320,7 +320,7 @@ class TestQuotaGuards(HLBase):
             self.assertTrue(sports._HL_DISABLED)
             # resolve must not record a 7-day failure while disabled
             self.assertIsNone(sports._hl_resolve("acb"))
-            self.assertEqual(sports.STATE, {})
+            self.assertEqual(sports._STATE, {})
         finally:
             urllib.request.urlopen = orig
 
