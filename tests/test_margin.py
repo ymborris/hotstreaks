@@ -95,6 +95,10 @@ class TestFitAndPredict(unittest.TestCase):
         self.assertGreater(pred["winProb"]["home"], 0.5)   # Team5 strong + home
         self.assertIn(pred["confidence"]["label"], ("Low", "Medium", "High"))
         self.assertGreaterEqual(pred["components"]["homeAdvantage"], 0)
+        self.assertAlmostEqual(pred["expectedTotal"],
+                               pred["expectedPointsHome"] + pred["expectedPointsAway"],
+                               delta=0.02)
+        self.assertGreater(pred["sigmaTotal"], 5.0)
 
     def test_unknown_team_falls_back_to_average(self):
         games = synthetic_season(rounds=30)
