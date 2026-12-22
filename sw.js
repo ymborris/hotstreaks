@@ -1,6 +1,6 @@
-const SHELL = 'hotstreaks-shell-v34';
+const SHELL = 'hotstreaks-shell-v35';
 const root = new URL(self.registration.scope);
-const assets = ['./', 'app.css?v=margin-filters', 'app.js?v=margin-filters', 'flex.js?v=margin-filters',
+const assets = ['./', 'app.css?v=margin-layout', 'app.js?v=margin-layout', 'flex.js?v=margin-layout',
   'pwa.js?v=1', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const urls = new Set(assets.map((path) => new URL(path, root).href));
 

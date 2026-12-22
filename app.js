@@ -2949,10 +2949,26 @@
     }
     const teamRaw = ($("finderTeam")?.value || "").trim();
     const team = teamRaw.toLowerCase();
+    // The section filter bar governs the finder too, like every
+    // other list on the site: competition, team, date, kickoff
+    // window and status all apply first; ranking by probability
+    // for the chosen range happens within what remains.
+    const lgF = $("marginLeague")?.value || "";
+    const qF = ($("marginSearch")?.value || "").trim().toLowerCase();
+    const dtF = $("marginDate")?.value || "";
+    const nowSec = Date.now() / 1000;
+    const listFiltered = !!(lgF || qF || dtF || marginWinH > 0 || marginStatusFilter !== "all");
     const rows = [];
     for (const fx of marginData.fixtures || []) {
       if (!fx.prediction) continue;
       if (team && !`${fx.home} ${fx.away}`.toLowerCase().includes(team)) continue;
+      if (lgF && fx.league !== lgF) continue;
+      if (qF && !`${fx.home} ${fx.away}`.toLowerCase().includes(qF)) continue;
+      if (dtF && fx.date !== dtF) continue;
+      const t = fx.ts || 0;
+      if (marginStatusFilter === "upcoming" && !(t > nowSec)) continue;
+      if (marginStatusFilter === "started" && !(t <= nowSec)) continue;
+      if (marginWinH > 0 && !(t > nowSec && t - nowSec <= marginWinH * 3600)) continue;
       const p = finderProb(fx, range);
       if (p == null || p * 100 < finderMinPct) continue;
       rows.push({ fx, p });
@@ -2962,10 +2978,11 @@
     meta.textContent = `${rows.length} upcoming match${rows.length === 1 ? "" : "es"} · ` +
       `${FINDER_MODES[finderMode]} ${range.label} · model probability ≥ ${finderMinPct}%` +
       (team ? ` · involving “${teamRaw}”` : "") +
+      (listFiltered ? ` · section filters applied` : "") +
       (rows.length > shown.length ? ` · showing the ${shown.length} highest` : "") +
       ` · ranked highest first`;
     if (!rows.length) {
-      results.innerHTML = `<div class="empty">No upcoming matches reach ${finderMinPct}% for “${esc(FINDER_MODES[finderMode])} ${esc(range.label)}”. Lower the minimum probability or pick a wider range.</div>`;
+      results.innerHTML = `<div class="empty">No upcoming matches reach ${finderMinPct}% for “${esc(FINDER_MODES[finderMode])} ${esc(range.label)}”. Lower the minimum probability, pick a wider range, or clear/widen the section filters above.</div>`;
       return;
     }
     results.innerHTML = shown.map(({ fx, p }) => {
