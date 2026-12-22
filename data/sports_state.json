@@ -77,7 +77,7 @@
  },
  "el_status": {
   "E": {
-   "entered_at": "2026-12-22T04:51:19+01:00"
+   "entered_at": "2026-12-22T04:57:28+01:00"
   },
   "E:E2024": {
    "fetch_ok": true,
@@ -180,7 +180,7 @@
    "utcDate": "str:2027-04-16T18:30:00Z"
   },
   "U": {
-   "entered_at": "2026-12-22T04:51:21+01:00"
+   "entered_at": "2026-12-22T04:57:30+01:00"
   },
   "U:U2024": {
    "fetch_ok": true,
@@ -283,8 +283,269 @@
    "utcDate": "str:2027-01-13T20:00:00Z"
   }
  },
+ "hl_leagues": {
+  "aba-league": {
+   "id": 169282,
+   "name": "ABA League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "acb": {
+   "id": 100351,
+   "name": "ACB",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "b-league": {
+   "id": 48440,
+   "name": "B League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "bbl": {
+   "id": 34824,
+   "name": "BBL",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "bcl": {
+   "id": 172686,
+   "name": "Champions League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "bsl": {
+   "failed_at": "2026-12-22"
+  },
+  "cba": {
+   "id": 27165,
+   "name": "CBA",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "fiba-europe-cup": {
+   "id": 171835,
+   "name": "FIBA Europe Cup",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "greek-basket-league": {
+   "id": 39079,
+   "name": "Basket League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "israel-premier-league": {
+   "failed_at": "2026-12-22"
+  },
+  "lba": {
+   "id": 45036,
+   "name": "Lega A",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "lkl": {
+   "id": 51844,
+   "name": "LKL",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "lnb": {
+   "id": 2486,
+   "name": "LNB",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "lnb-prob": {
+   "id": 7592,
+   "name": "Pro B",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  }
+ },
  "hl_status": {
-  "checked_at": "2026-12-22T04:51:18+01:00",
-  "key_present": false
+  "checked_at": "2026-12-22T04:57:25+01:00",
+  "disabled_reason": "quota_low",
+  "host": "https://basketball.highlightly.net",
+  "key_present": true,
+  "remaining": 14,
+  "resolved": {
+   "aba-league": 169282,
+   "acb": 100351,
+   "b-league": 48440,
+   "bbl": 34824,
+   "bcl": 172686,
+   "cba": 27165,
+   "fiba-europe-cup": 171835,
+   "greek-basket-league": 39079,
+   "lba": 45036,
+   "lkl": 51844,
+   "lnb": 2486,
+   "lnb-prob": 7592
+  },
+  "seasons": {
+   "aba-league:2025": 250,
+   "aba-league:2026": 158,
+   "acb:2025": 327,
+   "acb:2026": 162,
+   "b-league:2025": 600,
+   "b-league:2026": 377,
+   "bbl:2025": 338,
+   "bbl:2026": 153,
+   "bcl:2025": 198,
+   "bcl:2026": 118,
+   "cba:2026": 290,
+   "fiba-europe-cup:2025": 196,
+   "fiba-europe-cup:2026": 246,
+   "greek-basket-league:2025": 174,
+   "greek-basket-league:2026": 105,
+   "lba:2025": 255,
+   "lba:2026": 128,
+   "lkl:2025": 166,
+   "lkl:2026": 80,
+   "lnb-prob:2025": 401,
+   "lnb-prob:2026": 190,
+   "lnb:2025": 266,
+   "lnb:2026": 128
+  }
+ },
+ "hl_synced": {
+  "aba-league": [
+   2025
+  ],
+  "acb": [
+   2025
+  ],
+  "b-league": [
+   2025
+  ],
+  "bbl": [
+   2025
+  ],
+  "bcl": [
+   2025
+  ],
+  "fiba-europe-cup": [
+   2025
+  ],
+  "greek-basket-league": [
+   2025
+  ],
+  "lba": [
+   2025
+  ],
+  "lkl": [
+   2025
+  ],
+  "lnb": [
+   2025
+  ],
+  "lnb-prob": [
+   2025
+  ]
  }
 }
