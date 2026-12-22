@@ -87,14 +87,6 @@ jobs:
             --max-requests 2200 --max-minutes 80 --sport-budget 900 --stats-cap 140 \
             --horizon-days 430
 
-      - name: Build basketball winning-margin analysis
-        # Reads the history scripts/sports.py just refreshed (plus any new
-        # leagues it backfilled) and writes data/margin.json: per-fixture
-        # margin probabilities, team/league profiles and the walk-forward
-        # backtest. Pure local computation -- no extra API calls.
-        run: |
-          python3 scripts/margin.py
-
       - name: Build the day's tickets
         # --min-size 15 is the floor: SportyBet's Flexi option wants 15 legs or
         # more, and the three tickets are each filled to at least that many legs.
@@ -168,21 +160,6 @@ jobs:
                       nxt = (lg.get("nextGame") or "no fixtures yet")[:16]
                       print(f"      {lg['label']:12} {lg['games']:>5} games · "
                             f"{lg['runs']:>4} runs · next {nxt}")
-          if os.path.exists("data/margin.json"):
-              mg = json.load(open("data/margin.json"))
-              preds = [f for f in mg.get("fixtures", []) if f.get("prediction")]
-              print(f"margin: {len(mg.get('fixtures', []))} fixtures · "
-                    f"{len(preds)} with predictions · "
-                    f"backtest n={mg.get('backtest', {}).get('totals', {}).get('n', 0)}")
-              for f in preds[:200]:
-                  pr = f["prediction"]["probabilities"]
-                  s = sum(pr["home"]) + sum(pr["away"])
-                  assert abs(s - 1.0) < 0.01, f"margin probs sum {s} for {f['key']}"
-                  assert abs(sum(pr["any"]) - 1.0) < 0.01, f"any probs sum for {f['key']}"
-              for c in mg.get("competitions", []):
-                  if c.get("enabled"):
-                      print(f"      margin league {c['label']:16} {c['status']:22} "
-                            f"{c['games']} games stored")
           PY
 
       - name: Commit refreshed data
