@@ -30,6 +30,9 @@ GitHub Actions (cron 23:00 UTC = 00:00 WAT, plus 06:00 WAT catch-up)
         ├─ scripts/sports.py --mode full     (other sports)
         │     nflverse / MLB / NHL / ESPN  →  data/sports.json
         │
+        ├─ scripts/margin.py                 (basketball winning margin)
+        │     stored basketball history × fixtures  →  data/margin.json
+        │
         ├─ scripts/matches.py --days 7       (the AI match feed)
         │     ESPN fixtures × stored model  →  data/matches.json
         │
@@ -201,7 +204,7 @@ clears the 15-leg Flexi minimum.
 | Sport | Leagues | Source | Notes |
 |---|---|---|---|
 | American football | **NFL, NCAA** | nflverse `games.csv` (NFL) + ESPN (college) | NFL is one request for the whole archive, including closing **spread and total lines**; college is walked day by day |
-| Basketball | **NBA, WNBA, NCAA men, NCAA women** | ESPN scoreboard | one request per date per league; falls back to the ESPN core API |
+| Basketball | **NBA, WNBA, NCAA men, NCAA women, NBA G League, NBL (Australia), NBB (Brazil), FIBA World Cup, FIBA Americas, Olympics men, Olympics women, EuroLeague, EuroCup, ACB, BCL, BBL, LNB Élite, Lega A, BSL, Greek Basket League, ABA League, LKL, Israeli Premier League, Pro B, FIBA Europe Cup, Japan B.League, CBA, PBA, CEBL, Liga Nacional** | ESPN scoreboard + EuroLeague & Highlightly feeds | ESPN leagues: one request per date per league, falls back to the ESPN core API. **EuroLeague/EuroCup** come from EuroLeague Basketball's own public feed (`api-live.euroleague.net`, verified 2026-12-22: full-season games lists with scores) because ESPN lists EuroLeague but returns no events for it and does not list EuroCup at all; the feed is season-based, so `sports.py` syncs the current season plus the previous two and the day-walker filters by date. The enabled list lives in `scripts/basketball_registry.py` — only competitions whose provider returns real events are enabled. The remaining leagues ESPN doesn't serve (ACB, BCL, BBL, LNB Élite, Lega A, BSL, Greek Basket League, ABA League, LKL, Israeli Premier League, Pro B, FIBA Europe Cup, Japan B.League, CBA, PBA, CEBL, Liga Nacional) come from **Highlightly's free tier** (100 requests/day, no card; key via the `HIGHLIGHTLY_API_KEY` GitHub secret — without it they honestly report *enabled — no data yet*). League ids are discovered by name at runtime and completed seasons sync once, so the quota paces the first backfill over a few nights. ACB's own API stays unwired (key-gated, restrictive database terms); summer leagues are excluded (franchise-name collisions). Tournament windows (FIBA, Olympics) are fetched once per window dating back several years |
 | Baseball | MLB | `statsapi.mlb.com` (official MLB) | day schedules, walked back chunk by chunk |
 | Ice hockey | NHL | `api-web.nhle.com` (official NHL) | day schedules, and the NHL's weekly payload is filtered to the requested day |
 | Tennis | **ATP, WTA** | ESPN scoreboard | every singles match of the day with set scores; men's and women's draws are read separately |
@@ -255,6 +258,80 @@ pipeline simply retries on the next run and they light up by themselves.
 
 To add another competition or sport, add an entry to `SOURCE` / `TYPES` in
 `scripts/sports.py` — the run engine, history store and UI work off the same shape.
+Basketball competitions are centralised in `scripts/basketball_registry.py`
+(one entry per competition: key, ESPN slug, label, status, fetch window), and
+`sports.py` builds its ESPN source lists from that registry.
+
+### Winning Margin (basketball)
+
+A separate bottom-nav section (**Margin**) plus a compact slot in each basketball
+match outlook. `scripts/margin.py` fits, per competition and from the stored
+history only, opponent-adjusted team ratings (iterative, shrunk toward the league
+mean), a points model (predicted points for/against from ratings + home edge),
+a recent-form trend per team, and a head-to-head term capped at ±4 points and
+shrunk toward the overall differential. The expected margin is then turned into
+band probabilities with a league σ. Default bands are 1–5, 6–10, 11–15, 16–20,
+21–25, 26–30, 31+; the detail view also supports custom bands, and Any-team /
+Home-team / Away-team modes. A fixture whose team has no history in that
+competition falls back to the league baseline and says so (low confidence +
+warning).
+
+Views show the expected margin, most likely band, win probabilities, confidence
+(from sample size and distance from baseline), model components, head-to-head
+history, and per-team profiles (avg/median winning and losing margin, average
+absolute differential, band distribution % of wins, home/away splits, last
+5/10/15 form). Only data actually stored is shown — nothing is invented to fill
+gaps. Bookmaker odds are **never** stored or fabricated: you may type odds into
+the detail table (kept only in your browser), and the page then shows implied
+probability (1 ÷ odds), overround, no-vig fair probability and EV =
+P·(odds−1)·stake − (1−P)·stake. A high model probability alone is never called
+value.
+
+The **margin finder** at the top of the Margin tab inverts the question: pick
+who wins by the margin (either team / home team / away team), a preset band or
+a custom points range (e.g. 1–10, or an open-ended 21+), an optional team, and a
+minimum model probability — and it lists upcoming matches ranked by the model's
+probability of that exact outcome, each linking into the full analysis. Finder
+choices are remembered in the browser.
+
+The registry panel lists every basketball competition with its status and games
+stored. The backtest panel reports honest out-of-sample numbers from a
+walk-forward refit (only strictly earlier games are used, so no leakage):
+accuracy per band, Brier score, log loss, MAE, calibration by confidence and
+per-competition breakdown. Hypothetical returns against real historical odds are
+not shown because no historical odds are stored.
+
+**Flex calculator.** Editable legs (selections required to win, decimal odds,
+stake, your estimated probability per leg) with results from `flex.js`: the
+probability of meeting any threshold K of N, exceeding it, the full
+win-count distribution, an ordinary-accumulator column, and —
+when you enter the fixed Flex odds from the bookmaker's slip — the expected
+payout, expected net P/L, break-even probability and a Flex 3 / Flex 4 vs
+accumulator comparison. Fixed Flex odds are **not assumed** to equal the product
+of the legs (bookmakers price them lower, and their rules differ by variant:
+some void-counted-as-lost rules exist), so the calculator asks for the quoted
+odds and refuses to price a tier whose book odds were not entered. A labelled
+"surviving legs" approximation is shown where no book odds are entered; it is an
+approximation, not a bookmaker rule.
+
+**Caveats.** NCAA history currently covers November–January only (the Feb–Apr
+window was never fetched — see `sports_state.json` cursors), so NCAA baselines
+are early-season-shaped until that window is backfilled; the model flags this.
+Newer competitions (G League, NBL, NBB, FIBA, Olympics) start with no history and
+their baselines are labelled *limited history* until games accumulate.
+EuroLeague and EuroCup (added 2026-12-22 via EuroLeague Basketball's public
+feed) behave the same way: the first nightly sync backfills the current season
+plus the previous two through the normal day-walker, so until those games are
+stored they are labelled *enabled — first backfill pending*, not supported.
+The Basketball Champions League, the European domestic top flights (ACB,
+BBL, LNB Élite, Lega A, BSL, Greek Basket League, ABA League, LKL, Israeli
+Premier League, Pro B) plus FIBA Europe Cup, Japan B.League, China CBA, PBA,
+CEBL and Argentina's Liga Nacional are wired via Highlightly's free tier
+(100 requests/day; set the `HIGHLIGHTLY_API_KEY` secret to activate — until
+then they report *enabled — no data yet*). ESPN does not serve them,
+Sofascore (the obvious aggregator) blocks datacentre IPs, and ACB's own API
+is key-gated with restrictive terms, so Highlightly is the unlock. Only FIBA
+Olympic qualifying competitions remain unserved by any wired provider.
 
 ### What is tracked
 

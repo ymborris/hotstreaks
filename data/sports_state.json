@@ -1,17 +1,551 @@
 {
+ "bbwindows": {
+  "fiba": [
+   "2026-09-04",
+   "2026-09-05",
+   "2026-09-06",
+   "2026-09-07",
+   "2026-09-08",
+   "2026-09-09",
+   "2026-09-10",
+   "2026-09-12",
+   "2026-09-13"
+  ],
+  "olympics-men": [
+   "2024-07-27",
+   "2024-07-28",
+   "2024-07-30",
+   "2024-07-31",
+   "2024-08-02",
+   "2024-08-03",
+   "2024-08-06",
+   "2024-08-08",
+   "2024-08-10"
+  ],
+  "olympics-women": [
+   "2024-07-28",
+   "2024-07-29",
+   "2024-07-31",
+   "2024-08-01",
+   "2024-08-03",
+   "2024-08-04",
+   "2024-08-07",
+   "2024-08-09",
+   "2024-08-11"
+  ]
+ },
  "cursor": {
+  "aba-league": "2024-07-05",
+  "acb": "2024-07-05",
   "atp": "2024-04-01",
+  "b-league": "2024-07-05",
   "baseball": "2025-07-14",
   "basketball": "2025-07-14",
+  "bbl": "2024-07-05",
+  "bcl": "2024-07-05",
+  "bsl": "2024-07-05",
+  "cba": "2024-07-05",
+  "cebl": "2024-07-05",
+  "eurocup": "2024-07-05",
+  "euroleague": "2024-07-05",
+  "fiba": "2024-07-05",
+  "fiba-americas": "2024-07-05",
+  "fiba-europe-cup": "2024-07-05",
+  "gleague": "2024-07-05",
+  "greek-basket-league": "2024-07-05",
   "icehockey": "2025-07-14",
+  "israel-premier-league": "2024-07-05",
+  "lba": "2024-07-05",
+  "liga-nacional-arg": "2024-07-05",
+  "lkl": "2024-07-05",
+  "lnb": "2024-07-05",
+  "lnb-prob": "2024-07-05",
   "mlb": "2024-03-31",
   "nba": "2024-03-31",
+  "nbb": "2024-07-05",
+  "nbl": "2024-07-05",
   "ncaaf": "2024-03-31",
   "ncaam": "2024-04-01",
   "ncaaw": "2024-04-01",
   "nhl": "2024-03-31",
+  "olympics-men": "2024-07-05",
+  "olympics-women": "2024-07-05",
+  "pba": "2024-07-05",
   "tennis": "2025-07-14",
   "wnba": "2024-04-01",
   "wta": "2024-04-01"
+ },
+ "el_status": {
+  "E": {
+   "entered_at": "2026-12-22T04:57:28+01:00"
+  },
+  "E:E2024": {
+   "fetch_ok": true,
+   "parsed": 330,
+   "raw": 330
+  },
+  "E:E2025": {
+   "fetch_ok": true,
+   "parsed": 402,
+   "raw": 402
+  },
+  "E:E2026": {
+   "fetch_ok": true,
+   "parsed": 380,
+   "raw": 380
+  },
+  "E:sample": {
+   "audience": 0,
+   "audienceConfirmed": false,
+   "confirmedDate": true,
+   "confirmedHour": true,
+   "date": "str:2027-04-16T20:30:00",
+   "gameCode": 379,
+   "group": {
+    "id": "str:c3243224-039c-4e93-9e16-",
+    "name": "str:Group Regular Season",
+    "order": 1,
+    "rawName": "str:Regular Season"
+   },
+   "id": "str:b4377faa-0f7f-445d-a2c6-",
+   "identifier": "str:E2026_379",
+   "local": {
+    "club": {
+     "abbreviatedName": "str:FC Barcelona",
+     "code": "str:BAR",
+     "editorialName": "str:Barca",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:FC Barcelona",
+     "tvCode": "str:BAR"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "localDate": "str:2027-04-16T20:30:00",
+   "localTimeZone": 2,
+   "operationsCode": null,
+   "phaseType": {
+    "alias": "str:REGULAR SEASON",
+    "code": "str:RS",
+    "isGroupPhase": true,
+    "name": "str:Regular Season"
+   },
+   "played": false,
+   "referee1": null,
+   "referee2": null,
+   "road": {
+    "club": {
+     "abbreviatedName": "str:Partizan",
+     "code": "str:PAR",
+     "editorialName": "str:Partizan",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:Partizan Mozzart Bet Bel",
+     "tvCode": "str:PAR"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "round": 38,
+   "roundAlias": "str:Round 38",
+   "roundName": "str:Round 38",
+   "season": {
+    "alias": "str:2026-27",
+    "code": "str:E2026",
+    "competitionCode": "str:E",
+    "name": "str:EuroLeague 2026-27",
+    "startDate": "str:2026-07-01T00:00:00",
+    "year": 2026
+   },
+   "socialFeed": "str:",
+   "utcDate": "str:2027-04-16T18:30:00Z"
+  },
+  "U": {
+   "entered_at": "2026-12-22T04:57:30+01:00"
+  },
+  "U:U2024": {
+   "fetch_ok": true,
+   "parsed": 196,
+   "raw": 196
+  },
+  "U:U2025": {
+   "fetch_ok": true,
+   "parsed": 195,
+   "raw": 195
+  },
+  "U:U2026": {
+   "fetch_ok": true,
+   "parsed": 224,
+   "raw": 224
+  },
+  "U:sample": {
+   "audience": 0,
+   "audienceConfirmed": false,
+   "confirmedDate": true,
+   "confirmedHour": true,
+   "date": "str:2027-01-13T21:00:00",
+   "gameCode": 213,
+   "group": {
+    "id": "str:93ea0bac-1c18-426b-b884-",
+    "name": "str:Group B",
+    "order": 2,
+    "rawName": "str:B"
+   },
+   "id": "str:79ff91b7-8961-45be-9580-",
+   "identifier": "str:U2026_213",
+   "local": {
+    "club": {
+     "abbreviatedName": "str:LL Tenerife",
+     "code": "str:TNF",
+     "editorialName": "str:La Laguna Tenerife",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:La Laguna Tenerife",
+     "tvCode": "str:LLT"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "localDate": "str:2027-01-13T20:00:00",
+   "localTimeZone": 0,
+   "operationsCode": null,
+   "phaseType": {
+    "alias": "str:REGULAR SEASON",
+    "code": "str:RS",
+    "isGroupPhase": true,
+    "name": "str:Regular Season"
+   },
+   "played": false,
+   "referee1": null,
+   "referee2": null,
+   "road": {
+    "club": {
+     "abbreviatedName": "str:Siauliai ",
+     "code": "str:SIA",
+     "editorialName": "str:Siauliai ",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:Siauliai Basketball",
+     "tvCode": "str:SIA"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "round": 14,
+   "roundAlias": "str:Round 14",
+   "roundName": "str:Round 14",
+   "season": {
+    "alias": "str:2026-27",
+    "code": "str:U2026",
+    "competitionCode": "str:U",
+    "name": "str:EuroCup 2026-27",
+    "startDate": "str:2026-07-01T00:00:00",
+    "year": 2026
+   },
+   "socialFeed": "str:",
+   "utcDate": "str:2027-01-13T20:00:00Z"
+  }
+ },
+ "hl_leagues": {
+  "aba-league": {
+   "id": 169282,
+   "name": "ABA League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "acb": {
+   "id": 100351,
+   "name": "ACB",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "b-league": {
+   "id": 48440,
+   "name": "B League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "bbl": {
+   "id": 34824,
+   "name": "BBL",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "bcl": {
+   "id": 172686,
+   "name": "Champions League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "bsl": {
+   "failed_at": "2026-12-22"
+  },
+  "cba": {
+   "id": 27165,
+   "name": "CBA",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "fiba-europe-cup": {
+   "id": 171835,
+   "name": "FIBA Europe Cup",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020
+   ]
+  },
+  "greek-basket-league": {
+   "id": 39079,
+   "name": "Basket League",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "israel-premier-league": {
+   "failed_at": "2026-12-22"
+  },
+  "lba": {
+   "id": 45036,
+   "name": "Lega A",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "lkl": {
+   "id": 51844,
+   "name": "LKL",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "lnb": {
+   "id": 2486,
+   "name": "LNB",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  },
+  "lnb-prob": {
+   "id": 7592,
+   "name": "Pro B",
+   "resolved_at": "2026-12-22",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019
+   ]
+  }
+ },
+ "hl_status": {
+  "checked_at": "2026-12-22T04:57:25+01:00",
+  "disabled_reason": "quota_low",
+  "host": "https://basketball.highlightly.net",
+  "key_present": true,
+  "remaining": 14,
+  "resolved": {
+   "aba-league": 169282,
+   "acb": 100351,
+   "b-league": 48440,
+   "bbl": 34824,
+   "bcl": 172686,
+   "cba": 27165,
+   "fiba-europe-cup": 171835,
+   "greek-basket-league": 39079,
+   "lba": 45036,
+   "lkl": 51844,
+   "lnb": 2486,
+   "lnb-prob": 7592
+  },
+  "seasons": {
+   "aba-league:2025": 250,
+   "aba-league:2026": 158,
+   "acb:2025": 327,
+   "acb:2026": 162,
+   "b-league:2025": 600,
+   "b-league:2026": 377,
+   "bbl:2025": 338,
+   "bbl:2026": 153,
+   "bcl:2025": 198,
+   "bcl:2026": 118,
+   "cba:2026": 290,
+   "fiba-europe-cup:2025": 196,
+   "fiba-europe-cup:2026": 246,
+   "greek-basket-league:2025": 174,
+   "greek-basket-league:2026": 105,
+   "lba:2025": 255,
+   "lba:2026": 128,
+   "lkl:2025": 166,
+   "lkl:2026": 80,
+   "lnb-prob:2025": 401,
+   "lnb-prob:2026": 190,
+   "lnb:2025": 266,
+   "lnb:2026": 128
+  }
+ },
+ "hl_synced": {
+  "aba-league": [
+   2025
+  ],
+  "acb": [
+   2025
+  ],
+  "b-league": [
+   2025
+  ],
+  "bbl": [
+   2025
+  ],
+  "bcl": [
+   2025
+  ],
+  "fiba-europe-cup": [
+   2025
+  ],
+  "greek-basket-league": [
+   2025
+  ],
+  "lba": [
+   2025
+  ],
+  "lkl": [
+   2025
+  ],
+  "lnb": [
+   2025
+  ],
+  "lnb-prob": [
+   2025
+  ]
  }
 }

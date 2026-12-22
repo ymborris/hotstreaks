@@ -12,7 +12,11 @@ Sources (all keyless):
                                            closing spread and total lines)
   Baseball           statsapi.mlb.com     (official MLB, day schedules)
   Ice hockey         api-web.nhle.com     (official NHL, day schedules)
-  Basketball         ESPN scoreboard      (NBA)
+  Basketball         ESPN scoreboard      (NBA, WNBA, NCAA M/W, NBA G League,
+                                           NBL, NBB, FIBA World Cup, FIBA
+                                           Americas, Olympic M/W -- see
+                                           scripts/basketball_registry.py for
+                                           what is enabled, stubbed or excluded)
   Tennis             ESPN scoreboard      (ATP)
   Table tennis       ESPN scoreboard      (WTT)
 
@@ -35,6 +39,7 @@ import re
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -382,26 +387,45 @@ def fetch_nhl_day(day: str) -> list[dict]:
     return out
 
 
+# Basketball competitions come from scripts/basketball_registry.py: only
+# competitions whose ESPN scoreboard actually returned events when probed
+# are enabled there. Catalogue stubs (ACB/EuroLeague/LBA/LNB -- metadata with
+# no events) and the summer leagues are recorded in the registry but stay
+# disabled, so they never enter the day walker or the fixture feed.
+try:
+    from basketball_registry import ENABLED as _BB_ENABLED
+    from basketball_registry import WINDOW_DATES as _BB_WINDOW_DATES
+    from basketball_registry import BY_KEY as _BB_BY_KEY
+except Exception:                                        # pragma: no cover
+    _BB_ENABLED, _BB_WINDOW_DATES, _BB_BY_KEY = [], {}, {}
+
+BASKETBALL_WINDOW_DATES = dict(_BB_WINDOW_DATES)
+
 ESPNSRC = {
-    ("basketball", "nba"):   ("basketball", "nba", "NBA"),
-    ("basketball", "wnba"):  ("basketball", "wnba", "WNBA"),
-    ("basketball", "ncaam"): ("basketball", "mens-college-basketball", "NCAA men"),
-    ("basketball", "ncaaw"): ("basketball", "womens-college-basketball", "NCAA women"),
+    ("basketball", _c["key"]): ("basketball", _c["provider_slug"], _c["label"])
+    for _c in _BB_ENABLED if _c.get("provider", "espn") == "espn"
+}
+ESPNSRC.update({
     ("amfootball", "nfl"):   ("football", "nfl", "NFL"),
     ("amfootball", "ncaaf"): ("football", "college-football", "NCAA"),
     ("tennis", "atp"):       ("tennis", "atp", "ATP"),
     ("tennis", "wta"):       ("tennis", "wta", "WTA"),
-}
+})
 
 # sport -> [(league key, label, day fetcher)] ; fetcher None = ESPN scoreboard
 LEAGUE_SOURCES = {
     "amfootball": [("ncaaf", "NCAA", None)],
     "baseball": [("mlb", "MLB", None)],
     "icehockey": [("nhl", "NHL", None)],
-    "basketball": [("nba", "NBA", None), ("wnba", "WNBA", None),
-                   ("ncaam", "NCAA men", None), ("ncaaw", "NCAA women", None)],
+    "basketball": [(c["key"], c["label"], None) for c in _BB_ENABLED],
     "tennis": [("atp", "ATP", None), ("wta", "WTA", None)],
 }
+
+# per-league cap on box-score (summary) lookups per run: the four established
+# basketball leagues keep the full cap; newer/dormant ones get a smaller one
+# so 11 basketball leagues cannot eat the whole request budget.
+STATS_CAP_DEFAULT = {("basketball", "nba"), ("basketball", "wnba"),
+                     ("basketball", "ncaam"), ("basketball", "ncaaw")}
 LEGACY_CURSOR = {"mlb": "baseball", "nhl": "icehockey"}   # keep old backfill progress
 
 TOUR_SLUG = {"ATP": "mens-singles", "WTA": "womens-singles"}
@@ -410,8 +434,9 @@ WEB = "https://site.web.api.espn.com/apis/site/v2/sports"
 CORE = "https://sports.core.api.espn.com/v2/sports"
 
 
-UPCOMING_FEEDS = {"nba", "wnba", "ncaam", "ncaaw", "ncaaf", "atp", "wta",
-                  "mlb", "nhl"}
+UPCOMING_FEEDS = ({"nba", "wnba", "ncaam", "ncaaw", "ncaaf", "atp", "wta",
+                   "mlb", "nhl"}
+                  | {c["key"] for c in _BB_ENABLED})
 
 
 def upcoming_for(lgkey: str) -> dict[str, list[dict]]:
@@ -420,6 +445,10 @@ def upcoming_for(lgkey: str) -> dict[str, list[dict]]:
         return upcoming_mlb()
     if lgkey == "nhl":
         return upcoming_nhl()
+    if _euroleague_provider(lgkey):
+        return euroleague_upcoming(lgkey)
+    if _highlightly_spec(lgkey):
+        return highlightly_upcoming(lgkey)
     return espn_upcoming(lgkey)
 
 
@@ -429,6 +458,10 @@ def league_fetcher(sport: str, lgkey: str, day: str) -> list[dict]:
         return fetch_mlb_day(day)
     if lgkey == "nhl":
         return fetch_nhl_day(day)
+    if _euroleague_provider(lgkey):
+        return fetch_euroleague_day(lgkey, day)
+    if _highlightly_spec(lgkey):
+        return fetch_highlightly_day(lgkey, day)
     return fetch_espn_day(lgkey, day)
 
 
@@ -649,6 +682,606 @@ def espn_upcoming(lgkey: str) -> dict[str, list[dict]]:
     return out
 
 
+# ---------------------------------------------------------- EuroLeague feed
+# EuroLeague (E) and EuroCup (U) come from EuroLeague Basketball's public
+# Competition Engine feed (api-live.euroleague.net), not ESPN: ESPN lists
+# EuroLeague in its catalogue but returns no events for it (verified
+# 2026-12-22), and does not list EuroCup at all. The feed is season based
+# -- one request returns a whole season's games -- so seasons are fetched
+# once per run into a cache (current season + previous two) and the day
+# walker filters by date. The feed is public and unauthenticated but
+# unofficial: it wants a browser-like User-Agent (HEADERS already sends
+# one) and rate-limits if hammered; we make ~8 requests per run, and any
+# failure degrades to "no games" for that league rather than failing the
+# run. Parsing is defensive about field names, and a game whose score
+# cannot be parsed is skipped -- never fabricated.
+EL_BASE = "https://api-live.euroleague.net/v2/competitions"
+EL_SEASONS = 3                      # current season + previous two
+_EL_CACHE: dict[str, dict[str, list[dict]]] = {}
+_EL_LAST_ERROR = None
+_EL_LOCK = threading.Lock()
+
+
+def _el_get(url: str):
+    global _EL_LAST_ERROR
+    try:
+        return http_json(url)
+    except Exception as e:          # http_text raises on 403/401 (blocked)
+        _EL_LAST_ERROR = f"{type(e).__name__}({getattr(e, 'code', '')})"
+        log(f"  euroleague feed: {type(e).__name__} for {url}")
+        return None
+
+
+def _el_list(payload) -> list:
+    """Games/seasons list out of whatever envelope the feed returns."""
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for k in ("data", "games", "items", "results", "content"):
+            v = payload.get(k)
+            if isinstance(v, list):
+                return v
+    return []
+
+
+def _el_int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def _el_team(g: dict, keys) -> dict:
+    for k in keys:
+        t = g.get(k)
+        if isinstance(t, dict):
+            return t
+    return {}
+
+
+def _el_score(g: dict, team: dict, top_keys, team_keys, quarter_keys):
+    """Total points for one side: direct score fields first, then a
+    quarter-by-quarter list (4 entries = quarters, 5 = quarters + total)."""
+    for src, keys in ((g, top_keys), (team, team_keys)):
+        for k in keys:
+            v = _el_int(src.get(k)) if isinstance(src, dict) else None
+            if v is not None:
+                return v
+    for src in (g, team):
+        for k in quarter_keys:
+            qs = src.get(k) if isinstance(src, dict) else None
+            if isinstance(qs, list) and qs:
+                vals = [_el_int(x) for x in qs]
+                if any(v is None for v in vals):
+                    continue
+                if len(vals) >= 5 and sum(vals[:4]) == vals[4]:
+                    return vals[4]
+                if len(vals) == 4:
+                    return sum(vals)
+                if len(vals) == 5:
+                    return sum(vals[:4])
+    return None
+
+
+def _el_parse_game(g, code: str, season: str, idx: int):
+    """One raw feed game -> normalised dict, or None if unusable."""
+    if not isinstance(g, dict):
+        return None
+    home = _el_team(g, ("localTeam", "local", "homeTeam", "home", "teamLocal"))
+    away = _el_team(g, ("roadTeam", "road", "awayTeam", "away", "teamRoad"))
+
+    def tname(t: dict) -> str:
+        # the real feed nests the club (local.club.name); local itself
+        # carries score/partials but no name
+        cands = [t]
+        if isinstance(t, dict):
+            for sub in ("club", "team"):
+                if isinstance(t.get(sub), dict):
+                    cands.append(t[sub])
+        for src in cands:
+            for k in ("name", "editorialName", "abbreviatedName", "displayName", "fullName"):
+                v = src.get(k) or ""
+                if isinstance(v, str) and v.strip():
+                    return v.strip()
+        return ""
+
+    hn, an = tname(home), tname(away)
+    iso = ""
+    for k in ("dateTimeUTC", "utcDate", "dateUTC", "dateUtc", "date", "dateTimeLocal"):
+        v = g.get(k)
+        if isinstance(v, str) and v:
+            iso = v
+            break
+    if not hn or not an or not iso:
+        return None
+    hs = _el_score(g, home,
+                   ("scoreLocal", "localScore", "homeScore", "pointsLocal", "localPoints"),
+                   ("points", "score", "totalPoints", "pointsTotal"),
+                   ("localPointsByQuarter", "pointsByQuarterLocal", "homePointsByQuarter"))
+    as_ = _el_score(g, away,
+                    ("scoreRoad", "roadScore", "awayScore", "pointsRoad", "roadPoints"),
+                    ("points", "score", "totalPoints", "pointsTotal"),
+                    ("roadPointsByQuarter", "pointsByQuarterRoad", "awayPointsByQuarter"))
+    venue = g.get("venue")
+    venue = venue.get("name", "") if isinstance(venue, dict) else (venue or g.get("venueName", "") or "")
+    date, ts = wat_date(iso)
+    gc = g.get("gameCode") or g.get("game_code") or g.get("code") or idx
+    return {"id": f"euro-{code}-{season}-{gc}", "season": season,
+            "date": date, "ts": ts, "iso": iso, "home": hn, "away": an,
+            "hs": hs, "as": as_, "played": g.get("played"),
+            "venue": str(venue or ""),
+            "round": str(g.get("round") or g.get("roundName") or "")}
+
+
+def _el_shape(v, depth: int = 0):
+    """Compact structural sketch of a raw feed value (keys + short
+    scalar samples) for state-file diagnostics."""
+    if depth > 3:
+        return type(v).__name__
+    if isinstance(v, dict):
+        return {k: _el_shape(x, depth + 1) for k, x in list(v.items())[:24]}
+    if isinstance(v, list):
+        return ["list", len(v), _el_shape(v[0], depth + 1) if v else None]
+    if isinstance(v, str):
+        return f"str:{v[:24]}"
+    return v
+
+
+def _euroleague_ensure(code: str) -> dict[str, list[dict]]:
+    """Crash-guarded entry point for the season sync: records entry
+    (and any failure) into state el_status so a silent provider
+    failure is diagnosable from the state file, and never lets a
+    feed problem abort the basketball pipeline."""
+    if isinstance(_STATE, dict):
+        _STATE.setdefault("el_status", {})[code] = {"entered_at": datetime.now(WAT).isoformat(timespec="seconds")}
+        save_state(_STATE)
+    try:
+        return _euroleague_ensure_inner(code)
+    except Exception as e:
+        if isinstance(_STATE, dict):
+            _STATE.setdefault("el_status", {})[code] = {"error": f"{type(e).__name__}: {e}"}
+            save_state(_STATE)
+        log(f"  euroleague {code}: sync failed ({type(e).__name__}: {e}) -- continuing without it")
+        _EL_CACHE[code] = {}
+        return {}
+
+
+def _euroleague_ensure_inner(code: str) -> dict[str, list[dict]]:
+    """Season cache for one competition code ('E'/'U'): the newest
+    EL_SEASONS seasons, parsed. Fetched once per process, lock-guarded
+    because the day walker calls from a thread pool."""
+    cached = _EL_CACHE.get(code)
+    if cached is not None:
+        return cached
+    with _EL_LOCK:
+        cached = _EL_CACHE.get(code)
+        if cached is not None:
+            return cached
+        seasons: dict[str, list[dict]] = {}
+        codes = [str(s.get("code")) for s in _el_list(_el_get(f"{EL_BASE}/{code}/seasons"))
+                 if isinstance(s, dict) and s.get("code")]
+        if not codes and isinstance(_STATE, dict):
+            _STATE.setdefault("el_status", {})[code] = {"error": _EL_LAST_ERROR or "empty_seasons", "seasons_seen": 0}
+            save_state(_STATE)
+        for sc in sorted(codes, reverse=True)[:EL_SEASONS]:
+            payload = _el_get(f"{EL_BASE}/{code}/seasons/{sc}/games")
+            raw = _el_list(payload)
+            if raw and isinstance(_STATE, dict) and f"{code}:sample" not in _STATE.get("el_status", {}):
+                _STATE.setdefault("el_status", {})[f"{code}:sample"] = _el_shape(raw[0])
+            parsed = [p for i, g in enumerate(raw)
+                      if (p := _el_parse_game(g, code, sc, i))]
+            seasons[sc] = parsed
+            if isinstance(_STATE, dict):
+                _STATE.setdefault("el_status", {})[f"{code}:{sc}"] = {"parsed": len(parsed), "raw": len(raw), "fetch_ok": payload is not None}
+            log(f"  euroleague {code} {sc}: {len(parsed)} games parsed ({len(raw)} raw)")
+        _EL_CACHE[code] = seasons
+        return seasons
+
+
+def _euroleague_provider(lgkey: str):
+    """Competition code ('E'/'U') if this league is served by the
+    EuroLeague feed, else None (ESPN leagues fall through)."""
+    c = _BB_BY_KEY.get(lgkey) or {}
+    return c.get("provider_slug") if c.get("provider") == "euroleague" else None
+
+
+def fetch_euroleague_day(lgkey: str, day: str) -> list[dict]:
+    """Played games (WAT date == day) for a EuroLeague-feed league."""
+    code = _euroleague_provider(lgkey)
+    if not code:
+        return []
+    label = (_BB_BY_KEY.get(lgkey) or {}).get("label", lgkey)
+    out = []
+    for games in _euroleague_ensure(code).values():
+        for p in games:
+            if (day and p["date"] != day) or p["played"] is False:
+                continue
+            hs, as_ = p["hs"], p["as"]
+            if hs is None or as_ is None or (hs == 0 and as_ == 0):
+                continue
+            out.append(rec(p["id"], "basketball", label, p["iso"],
+                           p["home"], p["away"], hs, as_,
+                           {"venue": p["venue"], "euroleague": p["id"],
+                            "round": p["round"]}))
+    return out
+
+
+def euroleague_upcoming(lgkey: str) -> dict[str, list[dict]]:
+    """Unplayed games in the next FIXTURE_DAYS days, keyed by both teams
+    (same shape as espn_upcoming)."""
+    code = _euroleague_provider(lgkey)
+    if not code:
+        return {}
+    label = (_BB_BY_KEY.get(lgkey) or {}).get("label", lgkey)
+    today = datetime.now(WAT).date()
+    last = today + timedelta(days=FIXTURE_DAYS)
+    out: dict[str, list[dict]] = {}
+    for games in _euroleague_ensure(code).values():
+        for p in games:
+            if p["played"] is True or not p["date"]:
+                continue
+            try:
+                d = datetime.strptime(p["date"], "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if d < today or d > last:
+                continue
+            for nm in (p["home"], p["away"]):
+                out.setdefault(nm, []).append({
+                    "home": p["home"], "away": p["away"], "league": label,
+                    "iso": p["iso"], "venue": p["venue"]})
+    return out
+
+
+# ---------------------------------------------------------- Highlightly feed
+# The long tail of world basketball (ACB, BCL, BBL, LNB Élite, Lega A,
+# BSL, Greek Basket League, Japan B.League, CBA, ...) comes from the
+# Highlightly Basketball API's free tier: 100 requests/day, no card,
+# key-gated. ESPN does not serve these leagues (catalogue stubs or
+# absent -- probed 2026-12-22) and Sofascore blocks datacentre IPs.
+# The key lives in the HIGHLIGHTLY_API_KEY env var (a GitHub Actions
+# secret); without it these leagues no-op. Provider diagnostics
+# (key presence, host, quota, resolved ids) persist into
+# data/sports_state.json hl_status/el_status -- check there first
+# when a league shows no data. Without a key every function below
+# no-ops, so registering a
+# league can never break the run. Quota pacing: league ids + season
+# lists resolve once into state, completed seasons fetch once then are
+# skipped, the current season refetches nightly (pages of 100), and a
+# guard stops all Highlightly fetching when the daily allowance runs
+# low (x-ratelimit-requests-remaining header). League ids are
+# discovered by name at runtime -- never guessed -- and a league
+# Highlightly does not carry stays honestly at no_data_yet.
+HL_BASE = "https://basketball.highlightly.net"
+HL_RAPIDAPI_BASE = "https://basketball-highlightly.p.rapidapi.com"
+_HL_STATUS: dict = {}
+_HL_KEY_CHECKED = False
+HL_SEASONS = 2                # current + previous season per league
+HL_PAGE = 100                 # matches page size (also the maximum)
+HL_MAX_PAGES = 6              # hard cap per season fetch
+_HL_CACHE: dict[str, dict[int, list[dict]]] = {}
+_HL_LOCK = threading.Lock()
+_HL_DISABLED = False
+_HL_REMAINING = None
+_STATE = None                 # set by main(); persists HL discovery/sync state
+# (NB: STATE above is the state-file PATH constant -- do not clobber it)
+
+
+def _hl_note(**kw):
+    """Record Highlightly diagnostics into state (persisted by the
+    normal state checkpoints) so a run's outcome can be inspected in
+    data/sports_state.json without Actions log access."""
+    _HL_STATUS.update(kw)
+    if isinstance(_STATE, dict):
+        _STATE.setdefault("hl_status", {}).update(_HL_STATUS)
+
+
+def _hl_probe_key():
+    """Once per run: record whether the API key actually arrived, so
+    a missing or misnamed repository secret is diagnosable from the
+    state file alone."""
+    global _HL_KEY_CHECKED
+    if _HL_KEY_CHECKED:
+        return
+    _HL_KEY_CHECKED = True
+    present = bool(os.environ.get("HIGHLIGHTLY_API_KEY"))
+    _hl_note(key_present=present, checked_at=datetime.now(WAT).isoformat(timespec="seconds"))
+    log(f"  highlightly: API key {'present' if present else 'ABSENT -- set the HIGHLIGHTLY_API_KEY repository secret'}")
+    if _STATE is not None:
+        save_state(_STATE)
+
+
+def _hl_get_json(url: str):
+    """One Highlightly GET with quota pacing. Returns parsed JSON or
+    None (no key / quota exhausted / auth failure / transport error) --
+    never raises, so a Highlightly outage cannot fail the run."""
+    global _HL_DISABLED, _HL_REMAINING, HL_BASE
+    if _HL_DISABLED:
+        return None
+    _hl_probe_key()
+    key = os.environ.get("HIGHLIGHTLY_API_KEY")
+    if not key:
+        return None
+    if _HL_REMAINING is not None and _HL_REMAINING < 15:
+        log("  highlightly: daily quota nearly exhausted -- skipping remaining fetches this run")
+        _HL_DISABLED = True
+        _hl_note(disabled_reason="quota_low")
+        return None
+    parts = urllib.parse.urlsplit(url)
+    suffix = parts.path + (("?" + parts.query) if parts.query else "")
+    hosts = [HL_BASE] if HL_BASE == HL_RAPIDAPI_BASE else [HL_BASE, HL_RAPIDAPI_BASE]
+    rem = None
+    body = None
+    for base in hosts:
+        headers = {**HEADERS, "x-rapidapi-key": key}
+        if base == HL_RAPIDAPI_BASE:
+            headers["x-rapidapi-host"] = "basketball-highlightly.p.rapidapi.com"
+        req = urllib.request.Request(base + suffix, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                rem = _el_int(r.headers.get("x-ratelimit-requests-remaining"))
+                body = r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403) and base != hosts[-1]:
+                log(f"  highlightly: HTTP {e.code} via direct host -- retrying via RapidAPI host")
+                continue
+            if e.code in (401, 403):
+                _HL_DISABLED = True
+                _hl_note(disabled_reason=f"http_{e.code}", host=base)
+                log(f"  highlightly: HTTP {e.code} (missing/invalid key?) -- disabled this run; check the HIGHLIGHTLY_API_KEY secret")
+            elif e.code == 429:
+                _HL_DISABLED = True
+                _hl_note(disabled_reason="http_429_quota", host=base)
+                log("  highlightly: HTTP 429 (daily quota exhausted) -- disabled this run")
+            else:
+                log(f"  highlightly: HTTP {e.code} for {url}")
+                _hl_note(last_http=e.code, host=base)
+            return None
+        except Exception as e:
+            log(f"  highlightly: {type(e).__name__} for {url}")
+            _hl_note(last_error=type(e).__name__, host=base)
+            return None
+        HL_BASE = base
+        _hl_note(host=base)
+        break
+    if rem is not None:
+        _HL_REMAINING = rem if _HL_REMAINING is None else min(_HL_REMAINING, rem)
+        _hl_note(remaining=_HL_REMAINING)
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        log(f"  highlightly: non-JSON response for {url}")
+        return None
+
+
+def _hl_pick_league(rows, names, country):
+    """Best /leagues match: exact name first, then substring; the
+    country code (when given) is always enforced."""
+    def norm(v):
+        return " ".join(str(v or "").lower().split())
+    pool = []
+    for r in rows or []:
+        if not isinstance(r, dict) or r.get("id") is None:
+            continue
+        cc = ((r.get("country") or {}).get("code") or "")
+        if country and cc and cc.upper() != str(country).upper():
+            continue
+        pool.append(r)
+    for c in [norm(n) for n in names]:
+        for r in pool:
+            if norm(r.get("name")) == c:
+                return r
+    for c in [norm(n) for n in names]:
+        for r in pool:
+            if c and c in norm(r.get("name")):
+                return r
+    return None
+
+
+def _hl_resolve(lgkey: str):
+    """League id + seasons for a registry key, cached in state.
+    Returns the cache entry dict, or None (no key configured / not
+    found -- failures retry after 7 days, and are never recorded while
+    no key is set, so adding the secret lights leagues up at once)."""
+    _hl_probe_key()
+    if not os.environ.get("HIGHLIGHTLY_API_KEY") or _HL_DISABLED:
+        return None
+    spec = _BB_BY_KEY.get(lgkey) or {}
+    st = _STATE if isinstance(_STATE, dict) else {}
+    store = st.setdefault("hl_leagues", {})
+    entry = store.get(lgkey) or {}
+    if entry.get("id") and entry.get("seasons"):
+        return entry
+    if entry.get("failed_at"):
+        try:
+            failed = datetime.strptime(entry["failed_at"], "%Y-%m-%d").date()
+            if (datetime.now(WAT).date() - failed).days < 7:
+                return None
+        except (TypeError, ValueError):
+            pass
+    names = spec.get("hl_names") or [spec.get("provider_slug")]
+    country = spec.get("provider_country")
+    picked = None
+    for nm in names:
+        if _HL_DISABLED:
+            break
+        q = {"leagueName": nm, "limit": HL_PAGE}
+        if country:
+            q["countryCode"] = country
+        j = _hl_get_json(f"{HL_BASE}/leagues?{urllib.parse.urlencode(q)}")
+        picked = _hl_pick_league(_el_list(j), names, country)
+        if picked:
+            break
+    if picked:
+        seasons = sorted({int(s["season"]) for s in (picked.get("seasons") or [])
+                          if isinstance(s, dict) and _el_int(s.get("season")) is not None},
+                         reverse=True)
+        entry = {"id": picked["id"], "name": picked.get("name", ""),
+                 "seasons": seasons,
+                 "resolved_at": str(datetime.now(WAT).date())}
+        log(f"  highlightly {lgkey}: league id {picked['id']} "
+            f"({picked.get('name')}), seasons {seasons[:3]}")
+    elif not _HL_DISABLED:
+        entry = {"failed_at": str(datetime.now(WAT).date())}
+        log(f"  highlightly {lgkey}: no league matched {names} -- retries in 7 days")
+    else:
+        return None
+    store[lgkey] = entry
+    if entry.get("id"):
+        _HL_STATUS.setdefault("resolved", {})[lgkey] = entry["id"]
+        _hl_note()
+    if _STATE is not None:
+        save_state(_STATE)
+    return entry if entry.get("id") else None
+
+
+def _hl_parse_match(m):
+    """One /matches item -> normalised dict, or None if unusable.
+    Scores arrive as state.score.current, a "105 - 104" string."""
+    if not isinstance(m, dict):
+        return None
+    hn = ((m.get("homeTeam") or {}).get("name") or "").strip()
+    an = ((m.get("awayTeam") or {}).get("name") or "").strip()
+    iso = m.get("date") or ""
+    if not hn or not an or not isinstance(iso, str) or not iso:
+        return None
+    state = m.get("state") or {}
+    desc = state.get("description") or ""
+    hs = as_ = None
+    cur = (state.get("score") or {}).get("current") or ""
+    mm = re.match(r"\s*(\d+)\s*-\s*(\d+)\s*$", cur) if isinstance(cur, str) else None
+    if mm:
+        hs, as_ = int(mm.group(1)), int(mm.group(2))
+    date, ts = wat_date(iso)
+    lg = m.get("league") or {}
+    return {"id": f"hl-{m.get('id')}", "season": lg.get("season"),
+            "date": date, "ts": ts, "iso": iso, "home": hn, "away": an,
+            "hs": hs, "as": as_,
+            "played": desc in ("Finished", "Finished after over time", "Awarded"),
+            "venue": "",
+            "round": str(m.get("week") or m.get("stage") or "")}
+
+
+def _hl_fetch_season(league_id, season):
+    """All matches of one league-season via pagination (capped), or
+    None if the fetch failed part-way (partial data is discarded so a
+    later run retries the whole season)."""
+    games, offset = [], 0
+    for _page in range(HL_MAX_PAGES):
+        q = {"leagueId": league_id, "season": season, "limit": HL_PAGE, "offset": offset}
+        j = _hl_get_json(f"{HL_BASE}/matches?{urllib.parse.urlencode(q)}")
+        if j is None:
+            return None
+        rows = _el_list(j)
+        for m in rows:
+            p = _hl_parse_match(m)
+            if p:
+                games.append(p)
+        total = (j.get("pagination") or {}).get("totalCount") if isinstance(j, dict) else None
+        offset += len(rows)
+        if not rows or len(rows) < HL_PAGE:
+            break
+        if isinstance(total, int) and offset >= total:
+            break
+    return games
+
+
+def _highlightly_ensure(lgkey: str) -> dict[int, list[dict]]:
+    """Crash guard: a Highlightly failure must never abort the run."""
+    try:
+        return _highlightly_ensure_inner(lgkey)
+    except Exception as e:
+        _hl_note(**{f"error_{lgkey}": f"{type(e).__name__}: {e}"})
+        log(f"  highlightly {lgkey}: sync failed ({type(e).__name__}: {e}) -- continuing without it")
+        _HL_CACHE[lgkey] = {}
+        return {}
+
+
+def _highlightly_ensure_inner(lgkey: str) -> dict[int, list[dict]]:
+    """Season cache for one Highlightly league: newest HL_SEASONS
+    seasons, completed ones only once (state-tracked)."""
+    cached = _HL_CACHE.get(lgkey)
+    if cached is not None:
+        return cached
+    with _HL_LOCK:
+        cached = _HL_CACHE.get(lgkey)
+        if cached is not None:
+            return cached
+        out: dict[int, list[dict]] = {}
+        _HL_CACHE[lgkey] = out
+        info = _hl_resolve(lgkey)
+        if not info:
+            return out
+        st = _STATE if isinstance(_STATE, dict) else {}
+        synced = set(st.setdefault("hl_synced", {}).get(lgkey) or [])
+        for si, season in enumerate(info["seasons"][:HL_SEASONS]):
+            if si > 0 and season in synced:
+                continue
+            games = _hl_fetch_season(info["id"], season)
+            if games is None:
+                continue
+            out[season] = games
+            _HL_STATUS.setdefault("seasons", {})[f"{lgkey}:{season}"] = len(games)
+            _hl_note()
+            log(f"  highlightly {lgkey} season {season}: {len(games)} matches")
+            if si > 0:
+                synced.add(season)
+                st["hl_synced"][lgkey] = sorted(synced)
+                if _STATE is not None:
+                    save_state(_STATE)
+        return out
+
+
+def _highlightly_spec(lgkey: str):
+    c = _BB_BY_KEY.get(lgkey) or {}
+    return c if c.get("provider") == "highlightly" else None
+
+
+def fetch_highlightly_day(lgkey: str, day: str) -> list[dict]:
+    """Played games (WAT date == day) for a Highlightly league."""
+    if not _highlightly_spec(lgkey):
+        return []
+    label = (_BB_BY_KEY.get(lgkey) or {}).get("label", lgkey)
+    out = []
+    for games in _highlightly_ensure(lgkey).values():
+        for p in games:
+            if (day and p["date"] != day) or not p["played"]:
+                continue
+            hs, as_ = p["hs"], p["as"]
+            if hs is None or as_ is None or (hs == 0 and as_ == 0):
+                continue
+            out.append(rec(p["id"], "basketball", label, p["iso"],
+                           p["home"], p["away"], hs, as_,
+                           {"highlightly": p["id"], "round": p["round"]}))
+    return out
+
+
+def highlightly_upcoming(lgkey: str) -> dict[str, list[dict]]:
+    """Unplayed games in the next FIXTURE_DAYS days (same shape as
+    espn_upcoming)."""
+    if not _highlightly_spec(lgkey):
+        return {}
+    label = (_BB_BY_KEY.get(lgkey) or {}).get("label", lgkey)
+    today = datetime.now(WAT).date()
+    last = today + timedelta(days=FIXTURE_DAYS)
+    out: dict[str, list[dict]] = {}
+    for games in _highlightly_ensure(lgkey).values():
+        for p in games:
+            if p["played"] or not p["date"]:
+                continue
+            try:
+                d = datetime.strptime(p["date"], "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if d < today or d > last:
+                continue
+            for nm in (p["home"], p["away"]):
+                out.setdefault(nm, []).append({
+                    "home": p["home"], "away": p["away"], "league": label,
+                    "iso": p["iso"], "venue": p["venue"]})
+    return out
+
+
 # ---------------------------------------------------------------- match stats
 STAT_KEYS = {
     "turnovers": "turn", "netPassingYards": "pass", "totalYards": "tot",
@@ -737,7 +1370,7 @@ SOURCE = {
     "amfootball": ("American football", "NFL · NCAA", fetch_nfl),
     "baseball": ("Baseball", "MLB", fetch_mlb_day),
     "icehockey": ("Ice hockey", "NHL", fetch_nhl_day),
-    "basketball": ("Basketball", "NBA · NCAA", lambda d: None),
+    "basketball": ("Basketball", "NBA · NCAA · EuroLeague · world leagues", lambda d: None),
     "tennis": ("Tennis", "ATP", lambda d: None),
 }
 DAY_SOURCES = {"baseball", "icehockey", "basketball", "tennis"}
@@ -1390,6 +2023,8 @@ def main() -> int:
     today = datetime.now(WAT).date()
     os.makedirs(DATA, exist_ok=True)
     state = load_state()
+    global _STATE
+    _STATE = state
     log(f"multi-sport pipeline — mode={args.mode}")
 
     sports_out: dict[str, dict] = {}
@@ -1455,10 +2090,40 @@ def main() -> int:
                     return league_fetcher(sport, lgkey, day)
 
                 have_league = load_history(sport)
-                recent = days_between(str(first), str(today))
+                # Season-cache providers (EuroLeague feed, Highlightly):
+                # import every played game they hold in one pass instead
+                # of day-walking -- their cursors may already sit at the
+                # floor from the pre-launch era, which would starve the
+                # walker. Dedupe against have_league happens below.
+                bulk_imported = False
+                if sport == "basketball" and (_euroleague_provider(lgkey) or _highlightly_spec(lgkey)):
+                    bulk = league_fetcher(sport, lgkey, "")
+                    if bulk:
+                        league_games.extend(bulk)
+                        bulk_imported = True
+                        state.setdefault("cursor", {})[lgkey] = str(today - timedelta(days=max(args.horizon_days, 900)))
+                        save_state(state)
+                        log(f"  {lgkey}: season-cache import -> {len(bulk)} played games")
+                recent = [] if bulk_imported else days_between(str(first), str(today))
                 with ThreadPoolExecutor(max_workers=4) as ex:
                     for rows in ex.map(fetch_day, recent):
                         league_games.extend(rows or [])
+
+                # dormant tournaments (Olympics, FIBA World Cup): their whole
+                # competition fits in a few verified calendar dates that the
+                # generic walker could step over. Fetch each registry window
+                # date once; a date is only marked done when it returned
+                # games, so a source outage retries on the next run.
+                for wday in BASKETBALL_WINDOW_DATES.get(lgkey, []):
+                    done_windows = state.setdefault("bbwindows", {}).setdefault(lgkey, [])
+                    if wday in done_windows:
+                        continue
+                    got = fetch_day(wday) or []
+                    if got:
+                        league_games.extend(got)
+                        done_windows.append(wday)
+                        save_state(state)
+                        log(f"  {lgkey}: tournament window {wday} -> {len(got)} games")
 
                 cursor = datetime.strptime(cur, "%Y-%m-%d").date()
                 floor = today - timedelta(days=max(args.horizon_days, 900))
@@ -1504,7 +2169,10 @@ def main() -> int:
                     for team, rows in upcoming_for(lgkey).items():
                         up.setdefault(team, []).extend(rows)
                     if any(k[1] == lgkey for k in ESPNSRC):
-                        done = refresh_match_stats(sport, lgkey, args.stats_cap, budget)
+                        cap = (args.stats_cap if (sport, lgkey) in STATS_CAP_DEFAULT
+                               or sport != "basketball"
+                               else min(args.stats_cap, 50))
+                        done = refresh_match_stats(sport, lgkey, cap, budget)
                         if done:
                             log(f"  {lgkey}: {done} match stat lines added")
 
@@ -1562,10 +2230,24 @@ def main() -> int:
                     lg_last = max((g.get("date") or "" for g in lg_games), default=None)
                     lg_next = min((r.get("iso") or "" for rows in up.values() for r in rows
                                    if (r.get("iso") or "")), default=None)
+                # honest status: a league is only "supported" once games are
+                # actually stored; dormant tournaments say so instead of
+                # vanishing, and a just-enabled league with no data yet says
+                # that too (its first backfill is still pending).
+                if not lg_games:
+                    lg_status = "no_data_yet"
+                elif lg_next:
+                    lg_status = "active"
+                elif lg_last and (today - datetime.strptime(lg_last, "%Y-%m-%d").date()).days <= 60:
+                    lg_status = "active"
+                else:
+                    lg_status = "dormant_or_offseason"
                 league_info.append({
                     "key": lgkey, "label": label_of, "games": len(lg_games),
                     "runs": sum(1 for st in streaks if st["league"] == label_of),
                     "lastGame": lg_last, "nextGame": lg_next,
+                    "status": lg_status,
+                    "providerSlug": (_BB_BY_KEY.get(lgkey) or {}).get("provider_slug"),
                 })
             fixtures = {}
             fixture_day = datetime.now(WAT).date().isoformat()
