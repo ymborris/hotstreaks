@@ -2746,10 +2746,16 @@
   let marginProbFirst = true;  // dedicated secondary: rank by probability within the chosen sort
 
   function syncMarginSegs() {
-    document.querySelectorAll("[data-mstatus]").forEach((b) =>
-      b.classList.toggle("active", b.dataset.mstatus === marginStatusFilter));
-    document.querySelectorAll("[data-msort]").forEach((b) =>
-      b.classList.toggle("active", b.dataset.msort === marginSort));
+    document.querySelectorAll("[data-mstatus]").forEach((b) => {
+      const on = b.dataset.mstatus === marginStatusFilter;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    document.querySelectorAll("[data-msort]").forEach((b) => {
+      const on = b.dataset.msort === marginSort;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
   }
 
   function syncMarginProbFirst() {
@@ -2788,6 +2794,10 @@
     const list = $("marginList"), meta = $("marginMeta");
     if (!list) return;
     if (!marginData) {
+      // Loading/error: keep the list (and its Retry button) visible
+      // even in single-section mode; a successful load re-syncs.
+      list.hidden = false;
+      if (meta) meta.hidden = false;
       meta.textContent = "";
       list.innerHTML = marginLoadError
         ? `<div class="empty">Winning-margin data could not be loaded (data/margin.json is rebuilt nightly).<br>
@@ -2948,6 +2958,14 @@
   function renderMarginFinder() {
     const results = $("finderResults"), meta = $("finderMeta");
     if (!results) return;
+    // All/Any margins specify no band, so the Finder results already
+    // cover the section-filtered matches: show that single list only
+    // instead of duplicating it in the fixture list below. A preset
+    // or custom band narrows to a subset, so both sections show then.
+    const singleSection = finderBandIdx === -2 || finderBandIdx === -3;
+    const mList = $("marginList"), mMeta = $("marginMeta");
+    if (mList) mList.hidden = singleSection;
+    if (mMeta) mMeta.hidden = singleSection;
     const bands = marginData?.bands || [];
     if (finderBandIdx >= bands.length) finderBandIdx = 0;
     document.querySelectorAll("[data-finder-mode]").forEach((b) =>
@@ -3023,6 +3041,7 @@
       `${FINDER_MODES[finderMode]} ${range.label} · model probability ≥ ${finderMinPct}%` +
       (team ? ` · involving “${teamRaw}”` : "") +
       (listFiltered ? ` · section filters applied` : "") +
+      (singleSection ? " · single list — pick a specific band to bring back the full fixture list" : "") +
       (rows.length > shown.length ? ` · showing first ${shown.length}` : "") +
       ` · ordered by ${marginSort === "confidence" ? "data confidence" : marginSort === "closest" ? "closest expected margin" : marginSort === "kickoff" ? "kickoff time" : "probability for this range"}${marginProbFirst && marginSort !== "likely" ? ", then probability" : ""}`;
     if (!rows.length) {
