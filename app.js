@@ -2941,19 +2941,22 @@
   function finderProb(fx, range) {
     const pred = fx.prediction;
     if (!pred) return null;
-    if (range.any || range.anyMargin) {
+    if (range.anyMargin) {
+      // "Any margin": win by any size — Either team is the chance
+      // the game produces a winner at all (1 minus the draw chance);
+      // Home/Away are that team's win probability.
       if (finderMode === "home") return pred.winProb?.home ?? null;
       if (finderMode === "away") return pred.winProb?.away ?? null;
-      if (range.anyMargin) {
-        // "Any margin": win by any size — Either team is the chance
-        // the game produces a winner at all (1 minus the draw chance).
-        const sigma = Math.max(1, pred.sigma), mu = pred.expectedDifferential;
-        const tie = normCdf((0.5 - mu) / sigma) - normCdf((-0.5 - mu) / sigma);
-        return Math.max(0, 1 - tie);
-      }
-      // "All margins": the user specifies no winning-margin band.
-      // Either team ranks by the match's best single-band chance.
-      return pred.mostLikely?.any?.p ?? null;
+      const sigma = Math.max(1, pred.sigma), mu = pred.expectedDifferential;
+      const tie = normCdf((0.5 - mu) / sigma) - normCdf((-0.5 - mu) / sigma);
+      return Math.max(0, 1 - tie);
+    }
+    if (range.any) {
+      // "All margins": the user specifies no winning-margin band, so
+      // each match is judged on its OWN most likely range (for the
+      // selected Either/Home/Away perspective) — the results are not
+      // tied to one particular range, and each card shows that range.
+      return pred.mostLikely?.[finderMode]?.p ?? null;
     }
     if (finderBandIdx >= 0) return pred.probabilities[finderMode][finderBandIdx] ?? null;
     const mu = pred.expectedDifferential, sigma = Math.max(1, pred.sigma);
@@ -2988,7 +2991,7 @@
       if (holder) {
         holder.innerHTML = bands.map((b, i) =>
           `<button type="button" data-finder-band="${i}">${esc(b.label)} pts</button>`).join("") +
-          `<button type="button" data-finder-band="-2" title="No margin band specified: Either team ranks by each match's best single-band chance; Home/Away by win probability.">All margins</button>` +
+          `<button type="button" data-finder-band="-2" title="No margin band specified: each card shows that match's own most likely range for the selected team.">All margins</button>` +
           `<button type="button" data-finder-band="-3" title="Win by any margin, whatever the size: Either team = chance the game is not a draw; Home/Away = win probability.">Any margin</button>`;
       }
     }
@@ -3033,7 +3036,7 @@
       if (marginWinH > 0 && !(t > nowSec && t - nowSec <= marginWinH * 3600)) continue;
       const p = finderProb(fx, range);
       if (p == null || p * 100 < finderMinPct) continue;
-      rows.push({ fx, p });
+      rows.push({ fx, p, rowBandLabel: range.any ? (fx.prediction.mostLikely?.[finderMode]?.bandLabel || "") : "" });
     }
     const byPFx = (a, b) => (a.fx.ts || 0) - (b.fx.ts || 0);
     let finderCmp;
@@ -3049,17 +3052,17 @@
     rows.sort((a, b) => finderCmp(a, b) || (marginProbFirst && marginSort !== "likely" ? b.p - a.p : 0) || byPFx(a, b));
     const shown = rows.slice(0, 50);
     meta.textContent = `${rows.length} upcoming match${rows.length === 1 ? "" : "es"} · ` +
-      `${FINDER_MODES[finderMode]} ${range.label} · model probability ≥ ${finderMinPct}%` +
+      `${range.any ? `${FINDER_MODES[finderMode]} each match's most likely range` : `${FINDER_MODES[finderMode]} ${range.label}`} · model probability ≥ ${finderMinPct}%` +
       (team ? ` · involving “${teamRaw}”` : "") +
       (listFiltered ? ` · section filters applied` : "") +
       (singleSection ? " · single list — pick a specific band to bring back the full fixture list" : "") +
       (rows.length > shown.length ? ` · showing first ${shown.length}` : "") +
       ` · ordered by ${marginSort === "confidence" ? "data confidence" : marginSort === "closest" ? "closest expected margin" : marginSort === "kickoff" ? "kickoff time" : "probability for this range"}${marginProbFirst && marginSort !== "likely" ? ", then probability" : ""}`;
     if (!rows.length) {
-      results.innerHTML = `<div class="empty">No upcoming matches reach ${finderMinPct}% for “${esc(FINDER_MODES[finderMode])} ${esc(range.label)}”. Lower the minimum probability, pick a wider range, or clear/widen the section filters above.</div>`;
+      results.innerHTML = `<div class="empty">No upcoming matches reach ${finderMinPct}% for “${esc(range.any ? `${FINDER_MODES[finderMode]} each match's most likely range` : `${FINDER_MODES[finderMode]} ${range.label}`)}”. Lower the minimum probability, pick a wider range, or clear/widen the section filters above.</div>`;
       return;
     }
-    results.innerHTML = shown.map(({ fx, p }) => {
+    results.innerHTML = shown.map(({ fx, p, rowBandLabel }) => {
       const pred = fx.prediction;
       const bandLabel = finderBandIdx >= 0 ? (marginData.bands[finderBandIdx]?.label || "") : "";
       const isTop = finderBandIdx >= 0 && pred.mostLikely[finderMode]?.bandLabel === bandLabel;
@@ -3075,7 +3078,7 @@
           <span class="mg-finder-pct">${mgPct(p, 0)}</span>
           <span class="mg-bar" style="flex:1"><i style="width:${Math.min(100, p * 100)}%"></i></span>
         </div>
-        <div class="mg-line">${esc(FINDER_MODES[finderMode])} <b>${esc(range.label)}</b> · expected margin <b>${esc(pred.expectedDifferential >= 0 ? fx.home : fx.away)} by ${mgNum(Math.abs(pred.expectedDifferential))} pts</b> · <b>Open analysis →</b></div>
+        <div class="mg-line">${esc(FINDER_MODES[finderMode])} <b>${esc(range.any ? `${rowBandLabel} pts` : range.label)}</b> · expected margin <b>${esc(pred.expectedDifferential >= 0 ? fx.home : fx.away)} by ${mgNum(Math.abs(pred.expectedDifferential))} pts</b> · <b>Open analysis →</b></div>
       </div>`;
     }).join("");
   }
@@ -3240,7 +3243,7 @@
           <span class="mg-finder-pct">${mgPct(p, 0)}</span>
           <span class="mg-bar" style="flex:1"><i style="width:${Math.min(100, p * 100)}%"></i></span>
         </div>
-        <div class="mg-line">Total points <b>${range.any ? "all totals (best range)" : esc(range.label)}</b> · expected total <b>${mgNum(mu, 0)} pts</b> · most likely range <b>${esc(top.label)} pts</b> (${mgPct(top.p)}) · <b>Open analysis →</b></div>
+        <div class="mg-line">Total points <b>${range.any ? esc(`${top.label} pts`) : esc(range.label)}</b> · expected total <b>${mgNum(mu, 0)} pts</b>${range.any ? "" : ` · most likely range <b>${esc(top.label)} pts</b> (${mgPct(top.p)})`} · <b>Open analysis →</b></div>
       </div>`;
     }).join("");
   }
