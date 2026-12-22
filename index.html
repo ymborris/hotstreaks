@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=margin-allranges" />
+  <link rel="stylesheet" href="app.css?v=margin-bandfix" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -724,7 +724,7 @@ tr:hover td { background: #171b24; }
           upcoming matches ordered by the section Sort control (by default, the model's probability for that exact outcome). Tap any
           match to open its full winning-margin analysis. Probabilities are estimates, not
           guarantees — and a high probability is still not value unless the odds you can get
-          beat 1 ÷ probability (break-even). The big % on each card is the chance of <b>your chosen range</b>; “data confidence (x/100)” is the same on every card for that match, whatever range you pick — it measures data backing, not the range's chance. “All margins” means you specify no band (each card then shows that match's own most likely range for the selected team); “Any margin” means win by any size (Either team = chance there is a winner).
+          beat 1 ÷ probability (break-even). The big % on each card is the chance of <b>your chosen range</b>; “data confidence (x/100)” is the same on every card for that match, whatever range you pick — it measures data backing, not the range's chance. “All margins” means you specify no band (matches are filtered and ranked by winning by any margin, and each card shows that match's own most likely range for the selected team); “Any margin” means win by any size (Either team = chance there is a winner).
         </p>
         <div class="mg-finder-row">
           <span class="mg-finder-label" id="finderModeLabel">Winning team</span>
@@ -2103,7 +2103,7 @@ window.HS_DASH = { closeFilters: closeStreakFilters, ensureStreaks, selectSport 
   </script>
   <!-- the app itself: home feed, outlook, AI chain (loaded after the dash
        inline script so window.HS_DASH is always defined first) -->
-  <script src="flex.js?v=margin-allranges"></script>
-  <script src="app.js?v=margin-allranges"></script>
+  <script src="flex.js?v=margin-bandfix"></script>
+  <script src="app.js?v=margin-bandfix"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
