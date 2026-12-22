@@ -3734,3 +3734,4 @@
 {"id":"2026020586","sport":"icehockey","league":"NHL","date":"2026-12-22","ts":1797897600,"h":{"n":"Panthers","s":"PAN"},"a":{"n":"Blues","s":"BLU"},"hs":5,"as":7,"x":{"venue":"Amerant Bank Arena"}}
 {"id":"2026020587","sport":"icehockey","league":"NHL","date":"2026-12-22","ts":1797897600,"h":{"n":"Flyers","s":"FLY"},"a":{"n":"Blue Jackets","s":"BJ"},"hs":3,"as":4,"x":{"venue":"Xfinity Mobile Arena"}}
 {"id":"2026020588","sport":"icehockey","league":"NHL","date":"2026-12-22","ts":1797904800,"h":{"n":"Canucks","s":"CAN"},"a":{"n":"Mammoth","s":"MAM"},"hs":5,"as":1,"x":{"venue":"Rogers Arena"}}
+{"id":"2026020589","sport":"icehockey","league":"NHL","date":"2026-12-22","ts":1797908400,"h":{"n":"Golden Knights","s":"GK"},"a":{"n":"Hurricanes","s":"HUR"},"hs":4,"as":1,"x":{"venue":"T-Mobile Arena"}}
