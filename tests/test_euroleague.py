@@ -236,3 +236,26 @@ class TestRealFeedShape(unittest.TestCase):
         self.assertEqual(p["played"], True)
         self.assertEqual(p["date"], "2026-12-22")
         self.assertEqual(p["id"], "euro-E-E2026-379")
+
+
+class TestSeasonCacheImport(unittest.TestCase):
+    """Empty day string = return every played game in the season
+    cache (used by the main loop's one-pass bulk import)."""
+
+    def setUp(self):
+        sports._EL_CACHE.clear()
+
+    def tearDown(self):
+        sports._EL_CACHE.clear()
+
+    def test_empty_day_returns_all_played(self):
+        sports._EL_CACHE["E"] = {"E2026": [
+            {"id": "euro-E-E2026-1", "date": "2026-12-20", "iso": "2026-12-20T18:00:00Z", "ts": 0, "season": "E2026", "played": True,
+             "hs": 90, "as": 80, "home": "A", "away": "B", "venue": "", "round": "1"},
+            {"id": "euro-E-E2026-2", "date": "2026-12-21", "iso": "2026-12-21T18:00:00Z", "ts": 0, "season": "E2026", "played": False,
+             "hs": 0, "as": 0, "home": "C", "away": "D", "venue": "", "round": "1"},
+        ]}
+        rows = sports.fetch_euroleague_day("euroleague", "")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(sports.fetch_euroleague_day("euroleague", "2026-12-21"), [])
+        self.assertEqual(len(sports.fetch_euroleague_day("euroleague", "2026-12-20")), 1)

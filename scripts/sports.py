@@ -894,7 +894,7 @@ def fetch_euroleague_day(lgkey: str, day: str) -> list[dict]:
     out = []
     for games in _euroleague_ensure(code).values():
         for p in games:
-            if p["date"] != day or p["played"] is False:
+            if (day and p["date"] != day) or p["played"] is False:
                 continue
             hs, as_ = p["hs"], p["as"]
             if hs is None or as_ is None or (hs == 0 and as_ == 0):
@@ -1241,7 +1241,7 @@ def fetch_highlightly_day(lgkey: str, day: str) -> list[dict]:
     out = []
     for games in _highlightly_ensure(lgkey).values():
         for p in games:
-            if p["date"] != day or not p["played"]:
+            if (day and p["date"] != day) or not p["played"]:
                 continue
             hs, as_ = p["hs"], p["as"]
             if hs is None or as_ is None or (hs == 0 and as_ == 0):
@@ -2086,7 +2086,21 @@ def main() -> int:
                     return league_fetcher(sport, lgkey, day)
 
                 have_league = load_history(sport)
-                recent = days_between(str(first), str(today))
+                # Season-cache providers (EuroLeague feed, Highlightly):
+                # import every played game they hold in one pass instead
+                # of day-walking -- their cursors may already sit at the
+                # floor from the pre-launch era, which would starve the
+                # walker. Dedupe against have_league happens below.
+                bulk_imported = False
+                if sport == "basketball" and (_euroleague_provider(lgkey) or _highlightly_spec(lgkey)):
+                    bulk = league_fetcher(sport, lgkey, "")
+                    if bulk:
+                        league_games.extend(bulk)
+                        bulk_imported = True
+                        state.setdefault("cursor", {})[lgkey] = str(today - timedelta(days=max(args.horizon_days, 900)))
+                        save_state(state)
+                        log(f"  {lgkey}: season-cache import -> {len(bulk)} played games")
+                recent = [] if bulk_imported else days_between(str(first), str(today))
                 with ThreadPoolExecutor(max_workers=4) as ex:
                     for rows in ex.map(fetch_day, recent):
                         league_games.extend(rows or [])
