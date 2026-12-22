@@ -12,7 +12,11 @@ Sources (all keyless):
                                            closing spread and total lines)
   Baseball           statsapi.mlb.com     (official MLB, day schedules)
   Ice hockey         api-web.nhle.com     (official NHL, day schedules)
-  Basketball         ESPN scoreboard      (NBA)
+  Basketball         ESPN scoreboard      (NBA, WNBA, NCAA M/W, NBA G League,
+                                           NBL, NBB, FIBA World Cup, FIBA
+                                           Americas, Olympic M/W -- see
+                                           scripts/basketball_registry.py for
+                                           what is enabled, stubbed or excluded)
   Tennis             ESPN scoreboard      (ATP)
   Table tennis       ESPN scoreboard      (WTT)
 
@@ -382,26 +386,45 @@ def fetch_nhl_day(day: str) -> list[dict]:
     return out
 
 
+# Basketball competitions come from scripts/basketball_registry.py: only
+# competitions whose ESPN scoreboard actually returned events when probed
+# are enabled there. Catalogue stubs (ACB/EuroLeague/LBA/LNB -- metadata with
+# no events) and the summer leagues are recorded in the registry but stay
+# disabled, so they never enter the day walker or the fixture feed.
+try:
+    from basketball_registry import ENABLED as _BB_ENABLED
+    from basketball_registry import WINDOW_DATES as _BB_WINDOW_DATES
+    from basketball_registry import BY_KEY as _BB_BY_KEY
+except Exception:                                        # pragma: no cover
+    _BB_ENABLED, _BB_WINDOW_DATES, _BB_BY_KEY = [], {}, {}
+
+BASKETBALL_WINDOW_DATES = dict(_BB_WINDOW_DATES)
+
 ESPNSRC = {
-    ("basketball", "nba"):   ("basketball", "nba", "NBA"),
-    ("basketball", "wnba"):  ("basketball", "wnba", "WNBA"),
-    ("basketball", "ncaam"): ("basketball", "mens-college-basketball", "NCAA men"),
-    ("basketball", "ncaaw"): ("basketball", "womens-college-basketball", "NCAA women"),
+    ("basketball", _c["key"]): ("basketball", _c["provider_slug"], _c["label"])
+    for _c in _BB_ENABLED
+}
+ESPNSRC.update({
     ("amfootball", "nfl"):   ("football", "nfl", "NFL"),
     ("amfootball", "ncaaf"): ("football", "college-football", "NCAA"),
     ("tennis", "atp"):       ("tennis", "atp", "ATP"),
     ("tennis", "wta"):       ("tennis", "wta", "WTA"),
-}
+})
 
 # sport -> [(league key, label, day fetcher)] ; fetcher None = ESPN scoreboard
 LEAGUE_SOURCES = {
     "amfootball": [("ncaaf", "NCAA", None)],
     "baseball": [("mlb", "MLB", None)],
     "icehockey": [("nhl", "NHL", None)],
-    "basketball": [("nba", "NBA", None), ("wnba", "WNBA", None),
-                   ("ncaam", "NCAA men", None), ("ncaaw", "NCAA women", None)],
+    "basketball": [(c["key"], c["label"], None) for c in _BB_ENABLED],
     "tennis": [("atp", "ATP", None), ("wta", "WTA", None)],
 }
+
+# per-league cap on box-score (summary) lookups per run: the four established
+# basketball leagues keep the full cap; newer/dormant ones get a smaller one
+# so 11 basketball leagues cannot eat the whole request budget.
+STATS_CAP_DEFAULT = {("basketball", "nba"), ("basketball", "wnba"),
+                     ("basketball", "ncaam"), ("basketball", "ncaaw")}
 LEGACY_CURSOR = {"mlb": "baseball", "nhl": "icehockey"}   # keep old backfill progress
 
 TOUR_SLUG = {"ATP": "mens-singles", "WTA": "womens-singles"}
@@ -410,8 +433,9 @@ WEB = "https://site.web.api.espn.com/apis/site/v2/sports"
 CORE = "https://sports.core.api.espn.com/v2/sports"
 
 
-UPCOMING_FEEDS = {"nba", "wnba", "ncaam", "ncaaw", "ncaaf", "atp", "wta",
-                  "mlb", "nhl"}
+UPCOMING_FEEDS = ({"nba", "wnba", "ncaam", "ncaaw", "ncaaf", "atp", "wta",
+                   "mlb", "nhl"}
+                  | {c["key"] for c in _BB_ENABLED})
 
 
 def upcoming_for(lgkey: str) -> dict[str, list[dict]]:
@@ -737,7 +761,7 @@ SOURCE = {
     "amfootball": ("American football", "NFL · NCAA", fetch_nfl),
     "baseball": ("Baseball", "MLB", fetch_mlb_day),
     "icehockey": ("Ice hockey", "NHL", fetch_nhl_day),
-    "basketball": ("Basketball", "NBA · NCAA", lambda d: None),
+    "basketball": ("Basketball", "NBA · NCAA · G League · NBL · NBB · FIBA · Olympics", lambda d: None),
     "tennis": ("Tennis", "ATP", lambda d: None),
 }
 DAY_SOURCES = {"baseball", "icehockey", "basketball", "tennis"}
@@ -1460,6 +1484,22 @@ def main() -> int:
                     for rows in ex.map(fetch_day, recent):
                         league_games.extend(rows or [])
 
+                # dormant tournaments (Olympics, FIBA World Cup): their whole
+                # competition fits in a few verified calendar dates that the
+                # generic walker could step over. Fetch each registry window
+                # date once; a date is only marked done when it returned
+                # games, so a source outage retries on the next run.
+                for wday in BASKETBALL_WINDOW_DATES.get(lgkey, []):
+                    done_windows = state.setdefault("bbwindows", {}).setdefault(lgkey, [])
+                    if wday in done_windows:
+                        continue
+                    got = fetch_day(wday) or []
+                    if got:
+                        league_games.extend(got)
+                        done_windows.append(wday)
+                        save_state(state)
+                        log(f"  {lgkey}: tournament window {wday} -> {len(got)} games")
+
                 cursor = datetime.strptime(cur, "%Y-%m-%d").date()
                 floor = today - timedelta(days=max(args.horizon_days, 900))
                 while (budget[0] < min(args.max_requests, per_league) and time.time() < deadline
@@ -1504,7 +1544,10 @@ def main() -> int:
                     for team, rows in upcoming_for(lgkey).items():
                         up.setdefault(team, []).extend(rows)
                     if any(k[1] == lgkey for k in ESPNSRC):
-                        done = refresh_match_stats(sport, lgkey, args.stats_cap, budget)
+                        cap = (args.stats_cap if (sport, lgkey) in STATS_CAP_DEFAULT
+                               or sport != "basketball"
+                               else min(args.stats_cap, 50))
+                        done = refresh_match_stats(sport, lgkey, cap, budget)
                         if done:
                             log(f"  {lgkey}: {done} match stat lines added")
 
@@ -1562,10 +1605,24 @@ def main() -> int:
                     lg_last = max((g.get("date") or "" for g in lg_games), default=None)
                     lg_next = min((r.get("iso") or "" for rows in up.values() for r in rows
                                    if (r.get("iso") or "")), default=None)
+                # honest status: a league is only "supported" once games are
+                # actually stored; dormant tournaments say so instead of
+                # vanishing, and a just-enabled league with no data yet says
+                # that too (its first backfill is still pending).
+                if not lg_games:
+                    lg_status = "no_data_yet"
+                elif lg_next:
+                    lg_status = "active"
+                elif lg_last and (today - datetime.strptime(lg_last, "%Y-%m-%d").date()).days <= 60:
+                    lg_status = "active"
+                else:
+                    lg_status = "dormant_or_offseason"
                 league_info.append({
                     "key": lgkey, "label": label_of, "games": len(lg_games),
                     "runs": sum(1 for st in streaks if st["league"] == label_of),
                     "lastGame": lg_last, "nextGame": lg_next,
+                    "status": lg_status,
+                    "providerSlug": (_BB_BY_KEY.get(lgkey) or {}).get("provider_slug"),
                 })
             fixtures = {}
             fixture_day = datetime.now(WAT).date().isoformat()

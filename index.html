@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=mobile-navigation" />
+  <link rel="stylesheet" href="app.css?v=winning-margin" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -667,6 +667,89 @@ tr:hover td { background: #171b24; }
     </details>
   </section>
 
+  <!-- ================= WINNING MARGIN (basketball) ================= -->
+  <section class="view" id="view-margin">
+    <header class="home-head">
+      <div class="brand">
+        <div class="logo">📏</div>
+        <div>
+          <h1>Winning Margin</h1>
+          <p>Basketball margin probabilities · estimates, not guarantees</p>
+        </div>
+      </div>
+    </header>
+    <div class="margin-wrap">
+      <div class="note">
+        <b>Winning margin is not total points and not a point spread.</b>
+        Each fixture is modelled as a distribution over the final
+        home-minus-away differential, so you can read the chance that
+        <b>either team</b>, the <b>home team</b>, or the <b>away team</b> wins
+        by 1–5, 6–10, 11–15, 16–20, 21–25, 26–30 or 31+ points — without
+        having to pick a winner. Estimates are built nightly from stored
+        results, competition by competition. No bookmaker odds are invented:
+        value and EV appear only against odds you type in yourself.
+      </div>
+      <div class="margin-filters">
+        <label>Competition<select class="select" id="marginLeague"><option value="">All competitions</option></select></label>
+        <label>Team<input class="search" id="marginSearch" type="search" placeholder="Team name…" autocomplete="off" /></label>
+        <label>Date<input class="select" id="marginDate" type="date" /></label>
+        <button class="chip" id="marginReset" type="button">Reset</button>
+      </div>
+      <div id="marginMeta" class="margin-meta" aria-live="polite"></div>
+      <div id="marginList"><div class="empty">Loading winning-margin analysis…</div></div>
+
+      <details class="margin-panel" id="marginRegistryPanel">
+        <summary>Competition coverage — what the data provider actually supplies</summary>
+        <div id="marginRegistry"></div>
+      </details>
+
+      <details class="margin-panel" id="marginBacktestPanel">
+        <summary>Backtest — walk-forward, no leakage</summary>
+        <div id="marginBacktest"></div>
+      </details>
+
+      <section class="margin-panel" id="marginFlexPanel">
+        <h3>Flex calculator</h3>
+        <p class="margin-small">
+          A Flex bet is <b>not</b> an ordinary accumulator. Under SportyBet's documented
+          Flexible Bet rules you add 3+ selections from different events, choose how many
+          correct selections (of N) you need to win, and the payout odds for meeting that
+          threshold are <b>fixed by the bookmaker</b> on the slip — the same payout whether
+          you land exactly the threshold or every leg
+          (<a href="https://www.sportybet.com/ng/promotions/content/flexible-bet" target="_blank" rel="noopener">SportyBet Flexible Bet terms ↗</a>).
+          For some slips the minimum correct count scales with slip size (their example:
+          20 selections → at least 14 required), and country rules vary, so read the odds
+          off your own slip and enter them below. This calculator never derives a bookmaker's
+          fixed Flex odds from the leg odds.
+        </p>
+        <div class="margin-flex-grid">
+          <label>Stake<input class="search" id="flexStake" type="number" min="0" step="any" value="100" /></label>
+          <label>Correct selections needed (threshold)<input class="search" id="flexThreshold" type="number" min="1" step="1" value="3" /></label>
+          <label>Book's fixed Flex odds for that threshold (optional)<input class="search" id="flexOdds" type="number" min="1" step="any" placeholder="From your slip" /></label>
+        </div>
+        <div class="flex-legs-head"><span>Selection (optional label)</span><span>Decimal odds</span><span>Estimated probability %</span><span></span></div>
+        <div id="flexLegs"></div>
+        <div class="margin-flex-actions">
+          <button class="chip" id="flexAddLeg" type="button">+ Add selection</button>
+          <button class="chip" id="flexExample" type="button">Load example</button>
+        </div>
+        <div id="flexResults" aria-live="polite"></div>
+      </section>
+      <p class="note small">Probabilities are model estimates from historical results.
+        A high probability is not the same as value — only take a price at or above
+        break-even (1 ÷ probability), and check the price is still current.</p>
+    </div>
+  </section>
+
+  <!-- ================= WINNING-MARGIN MATCH ANALYSIS ================= -->
+  <section class="view" id="view-margin-match">
+    <div class="outlook-bar">
+      <button class="back-btn" id="marginMatchBack" type="button">← Back to Winning Margin</button>
+      <span class="outlook-kicker" id="marginMatchKicker"></span>
+    </div>
+    <div id="marginMatchBody" class="margin-wrap"><div class="empty">Loading…</div></div>
+  </section>
+
   <!-- ============ STREAKS DASHBOARD (the original site) ============ -->
   <div class="app hidden" id="view-streaks">
     <aside class="sidebar" id="sidebar">
@@ -878,6 +961,7 @@ tr:hover td { background: #171b24; }
   <!-- ================= BOTTOM NAV ================= -->
   <nav class="botnav" id="botnav" aria-label="Main">
     <button data-view="home" class="active"><span class="bn-ico">🏠</span>Home</button>
+    <button data-view="margin"><span class="bn-ico">📏</span>Margin</button>
     <button data-view="streaks"><span class="bn-ico">🔥</span>Streaks</button>
     <button data-view="track"><span class="bn-ico">★</span>Track<i class="bn-badge hidden" id="trackBadge">0</i></button>
   </nav>
@@ -1936,6 +2020,7 @@ window.HS_DASH = { closeFilters: closeStreakFilters, ensureStreaks, selectSport 
   </script>
   <!-- the app itself: home feed, outlook, AI chain (loaded after the dash
        inline script so window.HS_DASH is always defined first) -->
-  <script src="app.js?v=basketball-point-lines"></script>
+  <script src="flex.js?v=winning-margin"></script>
+  <script src="app.js?v=winning-margin"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
