@@ -2742,7 +2742,7 @@
       home win ${mgPct(p.winProb.home, 0)} / away ${mgPct(p.winProb.away, 0)}</div>`;
   }
 
-  let marginWinH = 0, marginStatusFilter = "all", marginSort = "kickoff";
+  let marginWinH = 0, marginStatusFilter = "all", marginSort = "likely";
 
   function syncMarginSegs() {
     document.querySelectorAll("[data-mstatus]").forEach((b) =>
@@ -2976,14 +2976,22 @@
       if (p == null || p * 100 < finderMinPct) continue;
       rows.push({ fx, p });
     }
-    rows.sort((a, b) => b.p - a.p);
+    if (marginSort === "confidence") {
+      rows.sort((a, b) => (b.fx.prediction?.confidence?.score ?? -1) - (a.fx.prediction?.confidence?.score ?? -1) || b.p - a.p);
+    } else if (marginSort === "closest") {
+      rows.sort((a, b) => Math.abs(a.fx.prediction?.expectedDifferential ?? Infinity) - Math.abs(b.fx.prediction?.expectedDifferential ?? Infinity) || b.p - a.p);
+    } else if (marginSort === "kickoff") {
+      rows.sort((a, b) => (a.fx.ts || 0) - (b.fx.ts || 0));
+    } else {
+      rows.sort((a, b) => b.p - a.p);
+    }
     const shown = rows.slice(0, 50);
     meta.textContent = `${rows.length} upcoming match${rows.length === 1 ? "" : "es"} · ` +
       `${FINDER_MODES[finderMode]} ${range.label} · model probability ≥ ${finderMinPct}%` +
       (team ? ` · involving “${teamRaw}”` : "") +
       (listFiltered ? ` · section filters applied` : "") +
-      (rows.length > shown.length ? ` · showing the ${shown.length} highest` : "") +
-      ` · ranked highest first`;
+      (rows.length > shown.length ? ` · showing first ${shown.length}` : "") +
+      ` · ordered by ${marginSort === "confidence" ? "data confidence" : marginSort === "closest" ? "closest expected margin" : marginSort === "kickoff" ? "kickoff time" : "probability for this range"}`;
     if (!rows.length) {
       results.innerHTML = `<div class="empty">No upcoming matches reach ${finderMinPct}% for “${esc(FINDER_MODES[finderMode])} ${esc(range.label)}”. Lower the minimum probability, pick a wider range, or clear/widen the section filters above.</div>`;
       return;
@@ -2996,7 +3004,7 @@
         <div class="mcard-top"><span class="lg-tag">🏀 ${esc(fx.league)}</span>
           <span>${esc(fx.kickoffLabel || fx.date || "")}</span>
           ${isTop
-            ? `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">★ most likely range</span>`
+            ? `<span class="mg-conf" style="margin-left:auto">★ most likely range</span> <span class="mg-conf ${esc(pred.confidence.label)}">data confidence ${esc(pred.confidence.label)} (${pred.confidence.score}/100)</span>`
             : `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">data confidence ${esc(pred.confidence.label)} (${pred.confidence.score}/100)</span>`}
         </div>
         <div class="mcard-teams"><span>${esc(fx.home)}</span><span class="vs">vs</span><span>${esc(fx.away)}</span></div>
@@ -3536,7 +3544,7 @@
       if ($("marginSearch")) $("marginSearch").value = "";
       if ($("marginDate")) $("marginDate").value = "";
       if ($("marginWindow")) $("marginWindow").value = "0";
-      marginWinH = 0; marginStatusFilter = "all"; marginSort = "kickoff";
+      marginWinH = 0; marginStatusFilter = "all"; marginSort = "likely";
       syncMarginSegs(); marginFilterSave();
       renderMarginList();
     });
