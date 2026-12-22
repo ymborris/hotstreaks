@@ -2657,7 +2657,7 @@
     const t = 1 / (1 + 0.2316419 * Math.abs(x));
     const d = Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
     const p = 1 - d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-    return x >= 0 ? 1 - p : p;
+    return x >= 0 ? p : 1 - p;
   }
 
   function marginProbs(fx) {
@@ -2795,6 +2795,144 @@
       }).join("");
     }
     if (!marginPanelsBuilt) { renderMarginPanels(); marginPanelsBuilt = true; }
+    renderMarginFinder();
+  }
+
+  /* ------------------------------------------------ margin finder --- */
+  const FINDER_MODES = {
+    any: "Either team wins by", home: "Home team wins by", away: "Away team wins by",
+  };
+  let finderMode = "any", finderBandIdx = 0, finderMinPct = 25, finderBandsKey = "";
+
+  function finderLoadPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem("hs_margin_finder") || "{}");
+      if (FINDER_MODES[p.mode]) finderMode = p.mode;
+      if (Number.isInteger(p.bandIdx) && p.bandIdx >= -1) finderBandIdx = p.bandIdx;
+      if (Number.isFinite(p.minPct)) finderMinPct = Math.min(80, Math.max(0, p.minPct));
+      const lo = $("finderLo"), hi = $("finderHi"), team = $("finderTeam"), min = $("finderMin");
+      if (lo && p.lo != null && p.lo !== "") lo.value = p.lo;
+      if (hi && p.hi !== undefined) hi.value = p.hi ?? "";
+      if (team && p.team) team.value = p.team;
+      if (min) min.value = finderMinPct;
+    } catch { /* private browsing / first visit */ }
+  }
+
+  function finderSavePrefs() {
+    try {
+      localStorage.setItem("hs_margin_finder", JSON.stringify({
+        mode: finderMode, bandIdx: finderBandIdx, minPct: finderMinPct,
+        lo: $("finderLo")?.value ?? "", hi: $("finderHi")?.value ?? "",
+        team: $("finderTeam")?.value ?? "",
+      }));
+    } catch { /* private browsing */ }
+  }
+
+  function finderRange() {
+    if (finderBandIdx >= 0) {
+      const b = (marginData?.bands || [])[finderBandIdx];
+      return b ? { label: `${b.label} pts`, lo: b.lo, hi: b.hi }
+               : { error: "That margin band is not available in the current data." };
+    }
+    const lo = Number($("finderLo")?.value);
+    const hiRaw = ($("finderHi")?.value || "").trim();
+    const hi = hiRaw === "" ? null : Number(hiRaw);
+    if (!Number.isInteger(lo) || lo < 1 || lo > 200) {
+      return { error: "Custom range: enter a minimum winning margin of at least 1 point." };
+    }
+    if (hi != null && (!Number.isInteger(hi) || hi < lo || hi > 200)) {
+      return { error: "Custom range: the maximum must be a whole number of points, at least the minimum — or leave it blank for no upper limit." };
+    }
+    return { label: hi == null ? `${lo}+ pts` : `${lo}–${hi} pts`, lo, hi };
+  }
+
+  function finderProb(fx, range) {
+    const pred = fx.prediction;
+    if (!pred) return null;
+    if (finderBandIdx >= 0) return pred.probabilities[finderMode][finderBandIdx] ?? null;
+    const mu = pred.expectedDifferential, sigma = Math.max(1, pred.sigma);
+    const hiE = range.hi == null ? 1000000 : range.hi;
+    const homeP = normCdf((hiE + 0.5 - mu) / sigma) - normCdf((range.lo - 0.5 - mu) / sigma);
+    const awayP = normCdf((-range.lo + 0.5 - mu) / sigma) - normCdf((-hiE - 0.5 - mu) / sigma);
+    const tie = normCdf((0.5 - mu) / sigma) - normCdf((-0.5 - mu) / sigma);
+    const live = Math.max(1e-12, 1 - tie);
+    const raw = finderMode === "home" ? homeP : finderMode === "away" ? awayP : homeP + awayP;
+    return Math.max(0, raw / live);
+  }
+
+  function renderMarginFinder() {
+    const results = $("finderResults"), meta = $("finderMeta");
+    if (!results) return;
+    const bands = marginData?.bands || [];
+    if (finderBandIdx >= bands.length) finderBandIdx = 0;
+    document.querySelectorAll("[data-finder-mode]").forEach((b) =>
+      b.classList.toggle("on", b.dataset.finderMode === finderMode));
+    const bandsKey = bands.map((b) => b.label).join("|");
+    if (bandsKey !== finderBandsKey) {
+      finderBandsKey = bandsKey;
+      const holder = $("finderBands");
+      if (holder) {
+        holder.innerHTML = bands.map((b, i) =>
+          `<button type="button" data-finder-band="${i}">${esc(b.label)} pts</button>`).join("");
+      }
+    }
+    document.querySelectorAll("[data-finder-band]").forEach((b) =>
+      b.classList.toggle("on", finderBandIdx >= 0 && +b.dataset.finderBand === finderBandIdx));
+    const minVal = $("finderMinVal");
+    if (minVal) minVal.textContent = `${finderMinPct}%`;
+    if (!marginData) {
+      meta.textContent = "";
+      results.innerHTML = marginLoadError
+        ? `<div class="empty">Winning-margin data could not be loaded (data/margin.json is rebuilt nightly). Use Retry under the fixture list.</div>`
+        : `<div class="empty">Loading winning-margin analysis…</div>`;
+      return;
+    }
+    const range = finderRange();
+    if (range.error) {
+      meta.textContent = "";
+      results.innerHTML = `<div class="empty">${esc(range.error)}</div>`;
+      return;
+    }
+    const teamRaw = ($("finderTeam")?.value || "").trim();
+    const team = teamRaw.toLowerCase();
+    const rows = [];
+    for (const fx of marginData.fixtures || []) {
+      if (!fx.prediction) continue;
+      if (team && !`${fx.home} ${fx.away}`.toLowerCase().includes(team)) continue;
+      const p = finderProb(fx, range);
+      if (p == null || p * 100 < finderMinPct) continue;
+      rows.push({ fx, p });
+    }
+    rows.sort((a, b) => b.p - a.p);
+    const shown = rows.slice(0, 50);
+    meta.textContent = `${rows.length} upcoming match${rows.length === 1 ? "" : "es"} · ` +
+      `${FINDER_MODES[finderMode]} ${range.label} · model probability ≥ ${finderMinPct}%` +
+      (team ? ` · involving “${teamRaw}”` : "") +
+      (rows.length > shown.length ? ` · showing the ${shown.length} highest` : "") +
+      ` · ranked highest first`;
+    if (!rows.length) {
+      results.innerHTML = `<div class="empty">No upcoming matches reach ${finderMinPct}% for “${esc(FINDER_MODES[finderMode])} ${esc(range.label)}”. Lower the minimum probability or pick a wider range.</div>`;
+      return;
+    }
+    results.innerHTML = shown.map(({ fx, p }) => {
+      const pred = fx.prediction;
+      const bandLabel = finderBandIdx >= 0 ? (marginData.bands[finderBandIdx]?.label || "") : "";
+      const isTop = finderBandIdx >= 0 && pred.mostLikely[finderMode]?.bandLabel === bandLabel;
+      return `<div class="mcard margin-card mg-finder-hit" data-margin-open="${esc(fx.key)}" role="button" tabindex="0">
+        <div class="mcard-top"><span class="lg-tag">🏀 ${esc(fx.league)}</span>
+          <span>${esc(fx.kickoffLabel || fx.date || "")}</span>
+          ${isTop
+            ? `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">★ most likely range</span>`
+            : `<span class="mg-conf ${esc(pred.confidence.label)}" style="margin-left:auto">confidence ${esc(pred.confidence.label)} ${pred.confidence.score}</span>`}
+        </div>
+        <div class="mcard-teams"><span>${esc(fx.home)}</span><span class="vs">vs</span><span>${esc(fx.away)}</span></div>
+        <div class="mg-finder-line">
+          <span class="mg-finder-pct">${mgPct(p, 0)}</span>
+          <span class="mg-bar" style="flex:1"><i style="width:${Math.min(100, p * 100)}%"></i></span>
+        </div>
+        <div class="mg-line">${esc(FINDER_MODES[finderMode])} <b>${esc(range.label)}</b> · expected margin <b>${esc(pred.expectedDifferential >= 0 ? fx.home : fx.away)} by ${mgNum(Math.abs(pred.expectedDifferential))} pts</b> · <b>Open analysis →</b></div>
+      </div>`;
+    }).join("");
   }
 
   const MARGIN_STATUS = {
@@ -3305,6 +3443,35 @@
       if ($("marginDate")) $("marginDate").value = "";
       renderMarginList();
     });
+    // margin finder controls
+    finderLoadPrefs();
+    document.addEventListener("click", (e) => {
+      const seg = e.target.closest("[data-finder-mode]");
+      if (seg) {
+        finderMode = seg.dataset.finderMode;
+        finderSavePrefs(); renderMarginFinder();
+        return;
+      }
+      const pill = e.target.closest("[data-finder-band]");
+      if (pill) {
+        finderBandIdx = +pill.dataset.finderBand;
+        finderSavePrefs(); renderMarginFinder();
+      }
+    });
+    $("finderMin")?.addEventListener("input", (e) => {
+      finderMinPct = +e.target.value;
+      finderSavePrefs(); renderMarginFinder();
+    });
+    $("finderTeam")?.addEventListener("input", () => {
+      finderSavePrefs(); renderMarginFinder();
+    });
+    for (const id of ["finderLo", "finderHi"]) {
+      $(id)?.addEventListener("input", () => {
+        finderBandIdx = -1;
+        finderSavePrefs(); renderMarginFinder();
+      });
+    }
+    renderMarginFinder();
     // keyboard: Enter/Space opens a margin card like a click
     document.addEventListener("keydown", (e) => {
       if ((e.key === "Enter" || e.key === " ") && e.target?.matches?.("[data-margin-open]") &&

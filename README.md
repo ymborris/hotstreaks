@@ -287,6 +287,13 @@ probability (1 ÷ odds), overround, no-vig fair probability and EV =
 P·(odds−1)·stake − (1−P)·stake. A high model probability alone is never called
 value.
 
+The **margin finder** at the top of the Margin tab inverts the question: pick
+who wins by the margin (either team / home team / away team), a preset band or
+a custom points range (e.g. 1–10, or an open-ended 21+), an optional team, and a
+minimum model probability — and it lists upcoming matches ranked by the model's
+probability of that exact outcome, each linking into the full analysis. Finder
+choices are remembered in the browser.
+
 The registry panel lists every basketball competition with its status and games
 stored. The backtest panel reports honest out-of-sample numbers from a
 walk-forward refit (only strictly earlier games are used, so no leakage):

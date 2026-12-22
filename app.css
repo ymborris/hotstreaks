@@ -930,3 +930,25 @@
   .mg-kv { grid-template-columns: 1fr; }
   .botnav button { padding: 8px 11px; font-size: 11px; }
 }
+
+/* margin finder */
+.mg-finder-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0; }
+.mg-finder-label { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.mg-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; background: var(--bg); }
+.mg-seg button { border: 0; background: transparent; color: var(--text); padding: 7px 13px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.mg-seg button.on { background: var(--today); color: #fff; }
+.mg-pills { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.mg-pills button { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 99px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; }
+.mg-pills button.on { background: var(--good); border-color: var(--good); color: #06130a; }
+.mg-finder-custom label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
+.mg-finder-custom .mg-odds-input { width: 56px; text-align: center; }
+.mg-finder-team { flex: 0 1 190px; min-width: 0; margin: 0; }
+#finderMin { accent-color: var(--good); flex: 1 1 130px; max-width: 220px; min-width: 0; }
+.mg-finder-minval { font-family: var(--mono); font-size: 13px; min-width: 38px; font-variant-numeric: tabular-nums; }
+#finderResults .mcard { margin-bottom: 10px; }
+.mg-finder-line { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; }
+.mg-finder-pct { font-size: 21px; font-weight: 800; line-height: 1; color: var(--good); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 560px) {
+  .mg-seg button { padding: 7px 10px; font-size: 12.5px; }
+  .mg-finder-team { flex: 1 1 150px; }
+}

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=winning-margin" />
+  <link rel="stylesheet" href="app.css?v=margin-finder" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -689,6 +689,41 @@ tr:hover td { background: #171b24; }
         results, competition by competition. No bookmaker odds are invented:
         value and EV appear only against odds you type in yourself.
       </div>
+
+      <section class="margin-panel" id="marginFinderPanel">
+        <h3>🔎 Margin finder — upcoming matches that fit a winning-margin range</h3>
+        <p class="margin-small">
+          Choose <b>who</b> wins by the margin and <b>how big</b> that win is, then see the
+          upcoming matches ranked by the model's probability of that exact outcome. Tap any
+          match to open its full winning-margin analysis. Probabilities are estimates, not
+          guarantees — and a high probability is still not value unless the odds you can get
+          beat 1 ÷ probability (break-even).
+        </p>
+        <div class="mg-finder-row">
+          <span class="mg-finder-label" id="finderModeLabel">Winning team</span>
+          <div class="mg-seg" id="finderModeSeg" role="group" aria-labelledby="finderModeLabel">
+            <button type="button" data-finder-mode="any">Either team</button>
+            <button type="button" data-finder-mode="home">Home team</button>
+            <button type="button" data-finder-mode="away">Away team</button>
+          </div>
+        </div>
+        <div class="mg-finder-row">
+          <span class="mg-finder-label" id="finderBandLabel">Winning margin</span>
+          <div class="mg-pills" id="finderBands" role="group" aria-labelledby="finderBandLabel"></div>
+          <span class="mg-finder-custom"><label>Custom
+            <input class="mg-odds-input" id="finderLo" type="number" min="1" step="1" inputmode="numeric" value="1" aria-label="Custom minimum winning margin in points" />–<input class="mg-odds-input" id="finderHi" type="number" min="1" step="1" inputmode="numeric" value="10" aria-label="Custom maximum winning margin in points. Leave blank for no upper limit" /> pts</label></span>
+        </div>
+        <div class="mg-finder-row">
+          <label class="mg-finder-label" for="finderTeam">Team (optional)</label>
+          <input class="search mg-finder-team" id="finderTeam" type="search" placeholder="e.g. Lakers" autocomplete="off" />
+          <label class="mg-finder-label" for="finderMin">Min. probability</label>
+          <input id="finderMin" type="range" min="0" max="80" step="5" value="25" aria-label="Minimum model probability in percent" />
+          <b id="finderMinVal" class="mg-finder-minval">25%</b>
+        </div>
+        <div id="finderMeta" class="margin-meta" aria-live="polite"></div>
+        <div id="finderResults"><div class="empty">Loading winning-margin analysis…</div></div>
+      </section>
+
       <div class="margin-filters">
         <label>Competition<select class="select" id="marginLeague"><option value="">All competitions</option></select></label>
         <label>Team<input class="search" id="marginSearch" type="search" placeholder="Team name…" autocomplete="off" /></label>
@@ -2020,7 +2055,7 @@ window.HS_DASH = { closeFilters: closeStreakFilters, ensureStreaks, selectSport 
   </script>
   <!-- the app itself: home feed, outlook, AI chain (loaded after the dash
        inline script so window.HS_DASH is always defined first) -->
-  <script src="flex.js?v=winning-margin"></script>
-  <script src="app.js?v=winning-margin"></script>
+  <script src="flex.js?v=margin-finder"></script>
+  <script src="app.js?v=margin-finder"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
