@@ -2748,9 +2748,11 @@
     if (!p) return "";
     const mu = p.expectedDifferential;
     const who = mu >= 0 ? fx.home : fx.away;
+    const totalPts = Number(p.expectedTotal ?? (Number(p.expectedPointsHome) + Number(p.expectedPointsAway)));
+    const totalBit = totalPts > 0 ? ` · expected total <b>${mgNum(totalPts, 0)} pts</b>` : "";
     return `<div class="mg-line">Expected margin <b>${esc(who)} by ${mgNum(Math.abs(mu))} pts</b> ·
       most likely (either team) <b>${esc(p.mostLikely.any.bandLabel)} pts</b> (${mgPct(p.mostLikely.any.p)}) ·
-      home win ${mgPct(p.winProb.home, 0)} / away ${mgPct(p.winProb.away, 0)}</div>`;
+      home win ${mgPct(p.winProb.home, 0)} / away ${mgPct(p.winProb.away, 0)}${totalBit}</div>`;
   }
 
   let marginWinH = 0, marginStatusFilter = "all", marginSort = "likely";
@@ -3565,11 +3567,12 @@
         return;
       }
       const p = fx.prediction;
+      const totalPts = p ? Number(p.expectedTotal ?? (Number(p.expectedPointsHome) + Number(p.expectedPointsAway))) : NaN;
       slot.innerHTML = `<div class="ot-section"><h4>📏 Winning margin</h4>
         ${p ? `<div class="margin-small" style="color:var(--text)">Expected margin: <b>${esc(p.expectedDifferential >= 0 ? fx.home : fx.away)} by ${mgNum(Math.abs(p.expectedDifferential))} pts</b> ·
           most likely (either team) <b>${esc(p.mostLikely.any.bandLabel)} pts</b> (${mgPct(p.mostLikely.any.p)}) ·
           home win ${mgPct(p.winProb.home, 0)} / away ${mgPct(p.winProb.away, 0)} ·
-          confidence ${esc(p.confidence.label)} (${p.confidence.score}/100, data quality)</div>`
+          ${totalPts > 0 ? `expected total <b>${mgNum(totalPts, 0)} pts</b> · ` : ""}confidence ${esc(p.confidence.label)} (${p.confidence.score}/100, data quality)</div>`
           : `<div class="margin-small" style="color:var(--text)">No estimate yet — ${esc(fx.unavailableReason || "insufficient history in this competition")}.</div>`}
         <button class="chip" type="button" data-margin-open="${esc(fx.key)}" style="margin-top:8px">Open winning-margin analysis →</button>
       </div>`;

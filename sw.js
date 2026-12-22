@@ -1,10 +1,13 @@
-const SHELL = 'hotstreaks-shell-v44';
+const SHELL = 'hotstreaks-shell-v45';
 const root = new URL(self.registration.scope);
-const assets = ['./', 'app.css?v=margin-totalrange', 'app.js?v=margin-totalrange', 'flex.js?v=margin-totalrange',
+const assets = ['./', 'app.css?v=margin-totalcard', 'app.js?v=margin-totalcard', 'flex.js?v=margin-totalcard',
   'pwa.js?v=1', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 const urls = new Set(assets.map((path) => new URL(path, root).href));
 
 self.addEventListener('install', (event) => {
+  // Activate immediately instead of waiting for every open tab/PWA
+  // window to close - otherwise phones keep running the old shell.
+  self.skipWaiting();
   event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(assets.map((path) => new Request(new URL(path, root), { cache: 'reload' })))));
 });
 self.addEventListener('activate', (event) => {
