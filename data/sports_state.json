@@ -77,21 +77,21 @@
  },
  "el_status": {
   "E": {
-   "entered_at": "2026-12-22T04:38:03+01:00"
+   "entered_at": "2026-12-22T04:42:54+01:00"
   },
   "E:E2024": {
    "fetch_ok": true,
-   "parsed": 0,
+   "parsed": 330,
    "raw": 330
   },
   "E:E2025": {
    "fetch_ok": true,
-   "parsed": 0,
+   "parsed": 402,
    "raw": 402
   },
   "E:E2026": {
    "fetch_ok": true,
-   "parsed": 0,
+   "parsed": 380,
    "raw": 380
   },
   "E:sample": {
@@ -180,21 +180,21 @@
    "utcDate": "str:2027-04-16T18:30:00Z"
   },
   "U": {
-   "entered_at": "2026-12-22T04:38:04+01:00"
+   "entered_at": "2026-12-22T04:42:56+01:00"
   },
   "U:U2024": {
    "fetch_ok": true,
-   "parsed": 0,
+   "parsed": 196,
    "raw": 196
   },
   "U:U2025": {
    "fetch_ok": true,
-   "parsed": 0,
+   "parsed": 195,
    "raw": 195
   },
   "U:U2026": {
    "fetch_ok": true,
-   "parsed": 0,
+   "parsed": 224,
    "raw": 224
   },
   "U:sample": {
@@ -284,7 +284,7 @@
   }
  },
  "hl_status": {
-  "checked_at": "2026-12-22T04:38:03+01:00",
+  "checked_at": "2026-12-22T04:42:54+01:00",
   "key_present": false
  }
 }
