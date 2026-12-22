@@ -3289,9 +3289,10 @@
         ${stat(mgPct(pred.winProb.home, 0), `${esc(fx.home)} win probability`)}
         ${stat(mgPct(pred.winProb.away, 0), `${esc(fx.away)} win probability`)}
         ${stat(`${esc(pred.mostLikely.any.bandLabel)} pts (${mgPct(pred.mostLikely.any.p)})`, "most likely margin, either team")}
-        ${stat(`${esc(pred.confidence.label)} (${pred.confidence.score}/100)`, "data-quality confidence")}
+        ${stat(`${esc(pred.confidence.label)} (${pred.confidence.score}/100)`, "data-quality confidence (same for all bands)")}
         ${stat(`${pred.sample.homeGames} / ${pred.sample.awayGames}`, "stored games: home team / away team")}
       </div>
+      <p class="margin-small">The confidence score (x/100) measures the stored data behind this match's model — it is identical for every band and every view (Any/Home/Away), and is <b>not</b> the chance of any band. Choose a band by the Model probability column; even the most likely single band is usually only ~25–40%.</p>
       ${(pred.warnings || []).map((w) => `<div class="mg-warn">⚠ ${esc(w)}</div>`).join("")}
       <div class="margin-panel">
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
