@@ -2728,6 +2728,17 @@
   }
   const marginOddsKey = (fx, mode, label) => `${fx.key}|${mode}|${label}`;
 
+  function marginTotalOddsAll() {
+    try { return JSON.parse(localStorage.getItem("hs_margin_total_odds") || "{}"); }
+    catch { return {}; }
+  }
+  function marginTotalOddsSet(k, v) {
+    const o = marginTotalOddsAll();
+    if (v) o[k] = v; else delete o[k];
+    try { localStorage.setItem("hs_margin_total_odds", JSON.stringify(o)); } catch { /* private browsing */ }
+  }
+  const marginTotalOddsKey = (fx, label) => `${fx.key}|total|${label}`;
+
   function marginFixture(key) {
     return marginData ? (marginData.fixtures || []).find((f) => f.key === key) : null;
   }
@@ -3278,6 +3289,119 @@
       ${rows}</div>`;
   }
 
+  // Total match points (both teams combined): 10-point bands centred
+  // on the model's expected total, mirroring a bookmaker's "point
+  // range" market. Probabilities from a normal curve at (expected
+  // total, sigmaTotal) with continuity correction; the bands plus
+  // the two tails partition the whole range, so they sum to 1.
+  function marginTotalBands(mu, sigma) {
+    const step = 10;
+    const firstHi = Math.max(step, Math.floor((mu - 50) / step) * step);
+    const lastHi = Math.max(firstHi, Math.ceil((mu + 50) / step) * step);
+    const bands = [{ label: `≤${firstHi - step}`, lo: null, hi: firstHi - step }];
+    for (let hi = firstHi; hi <= lastHi; hi += step) {
+      bands.push({ label: `${hi - step + 1}–${hi}`, lo: hi - step + 1, hi });
+    }
+    bands.push({ label: `${lastHi + 1}+`, lo: lastHi + 1, hi: null });
+    return bands.map((b) => {
+      const pLo = b.lo == null ? 0 : normCdf((b.lo - 0.5 - mu) / sigma);
+      const pHi = b.hi == null ? 1 : normCdf((b.hi + 0.5 - mu) / sigma);
+      return { ...b, p: Math.max(0, pHi - pLo) };
+    });
+  }
+
+  function marginTotalSectionHtml(fx) {
+    const pred = fx.prediction;
+    if (!pred) return "";
+    const homePts = Number(pred.expectedPointsHome), awayPts = Number(pred.expectedPointsAway);
+    const mu = Number(pred.expectedTotal ?? (homePts + awayPts));
+    const league = (marginData.leagues || {})[fx.league] || {};
+    const sigma = Number(pred.sigmaTotal || league.sdTotal || 0);
+    if (!(mu > 0) || !(sigma > 0)) return "";
+    const bands = marginTotalBands(mu, sigma);
+    const top = bands.reduce((x, b) => (b.p > x.p ? b : x), bands[0]);
+    const split = Number.isFinite(homePts) && Number.isFinite(awayPts)
+      ? ` (${esc(fx.home)} ${mgNum(homePts, 0)} + ${esc(fx.away)} ${mgNum(awayPts, 0)})` : "";
+    const oddsAll = marginTotalOddsAll();
+    const rows = bands.map((b, i) => {
+      const stored = oddsAll[marginTotalOddsKey(fx, b.label)] || "";
+      return `<tr data-total-row="${i}">
+        <td><b>${esc(b.label)} pts</b></td>
+        <td class="prob">${mgPct(b.p)}</td>
+        <td><span class="mg-bar"><i style="width:${Math.min(100, b.p * 100)}%"></i></span></td>
+        <td><input class="mg-odds-input" type="number" min="1.01" step="any" inputmode="decimal"
+             data-total-odds="${i}" data-total-label="${esc(b.label)}" value="${esc(stored)}" placeholder="odds" aria-label="Bookmaker odds for total points ${esc(b.label)} points" /></td>
+        <td class="num mg-tot-implied">—</td>
+        <td class="num mg-tot-fair">—</td>
+        <td class="num mg-tot-ev">—</td>
+        <td class="mg-tot-assess none">no price entered</td>
+      </tr>`;
+    }).join("");
+    return `<div class="margin-panel" id="mgTotalPanel">
+      <h3>🎯 Total match points range</h3>
+      <p class="margin-small">Both teams' points added together — the same kind of market as a bookmaker's
+      "point range" section. Expected total <b>${mgNum(mu, 0)} pts</b>${split},
+      spread σ ${mgNum(sigma)} pts; most likely range <b>${esc(top.label)} pts</b> (${mgPct(top.p)}).
+      Bands are 10-point ranges around the expected total. Type the book's odds to compare,
+      exactly as in the winning-margin table above (implied = 1 ÷ odds; fair removes the overround across this set; EV per unit stake = probability × odds − 1).</p>
+      <div class="mg-table-wrap"><table class="mg-table">
+        <thead><tr><th>Total points</th><th>Model probability</th><th></th><th>Bookmaker odds (you enter)</th><th>Implied</th><th>Fair (no-vig)</th><th>EV / unit stake</th><th>Assessment</th></tr></thead>
+        <tbody id="mgTotalBody">${rows}</tbody></table></div>
+      <div id="mgTotalOverround" class="margin-small" aria-live="polite"></div>
+    </div>`;
+  }
+
+  function refreshMarginTotalCells() {
+    const fx = marginFixture(marginCurrentKey);
+    const body = $("mgTotalBody");
+    if (!fx || !fx.prediction || !body) return;
+    const pred = fx.prediction;
+    const homePts = Number(pred.expectedPointsHome), awayPts = Number(pred.expectedPointsAway);
+    const mu = Number(pred.expectedTotal ?? (homePts + awayPts));
+    const league = (marginData.leagues || {})[fx.league] || {};
+    const sigma = Number(pred.sigmaTotal || league.sdTotal || 0);
+    if (!(mu > 0) || !(sigma > 0)) return;
+    const probs = marginTotalBands(mu, sigma).map((b) => b.p);
+    const inputs = [...body.querySelectorAll("[data-total-odds]")];
+    const odds = inputs.map((el) => {
+      const v = parseFloat(el.value);
+      return Number.isFinite(v) && v > 1 ? v : null;
+    });
+    const implied = odds.map((o) => (o ? 1 / o : null));
+    const entered = implied.filter((x) => x != null);
+    const allEntered = entered.length === probs.length && probs.length > 0;
+    const sumImplied = entered.reduce((x, b) => x + b, 0);
+    inputs.forEach((el, i) => {
+      const tr = el.closest("tr");
+      const p = probs[i];
+      const cellImp = tr.querySelector(".mg-tot-implied");
+      const cellFair = tr.querySelector(".mg-tot-fair");
+      const cellEv = tr.querySelector(".mg-tot-ev");
+      const cellAs = tr.querySelector(".mg-tot-assess");
+      if (!odds[i]) {
+        cellImp.textContent = "—"; cellFair.textContent = "—"; cellEv.textContent = "—";
+        cellAs.textContent = el.value ? "enter odds > 1" : "no price entered";
+        cellAs.className = "mg-tot-assess none";
+        return;
+      }
+      cellImp.textContent = mgPct(implied[i]);
+      cellFair.textContent = allEntered ? mgPct(implied[i] / sumImplied) : "enter all rows";
+      const ev = p * odds[i] - 1;
+      cellEv.textContent = mgSigned(ev, 2);
+      if (ev > 0) { cellAs.textContent = "positive EV at entered price"; cellAs.className = "mg-tot-assess good"; }
+      else if (ev < 0) { cellAs.textContent = "below break-even"; cellAs.className = "mg-tot-assess bad"; }
+      else { cellAs.textContent = "exactly break-even"; cellAs.className = "mg-tot-assess none"; }
+    });
+    const over = $("mgTotalOverround");
+    if (over) {
+      over.textContent = allEntered
+        ? `Entered total-points set sums to ${mgPct(sumImplied)} implied (overround ${mgSigned(sumImplied - 1, 3)} as a fraction, i.e. ${(sumImplied * 100 - 100).toFixed(1)}%). Fair probabilities above divide out that overround. EV uses the raw entered odds.`
+        : entered.length
+          ? `Overround can only be calculated once every total-points band has odds (${entered.length}/${probs.length} entered).`
+          : "";
+    }
+  }
+
   function renderMarginMatch() {
     const box = $("marginMatchBody");
     if (!box) return;
@@ -3355,6 +3479,7 @@
         </div>
         <div id="mgTableBox">${marginTableHtml(fx)}</div>
       </div>
+      ${marginTotalSectionHtml(fx)}
       <details class="margin-panel">
         <summary>Custom margin bands</summary>
         <p class="margin-small">Bookmaker markets vary. Bands must start at 1, run contiguously, and end open-ended.
@@ -3410,6 +3535,7 @@
       renderMarginMatch();
     });
     refreshMarginValueCells();
+    refreshMarginTotalCells();
   }
 
   function openMarginMatch(key, fromView, trigger) {
@@ -3659,6 +3785,13 @@
       }
     });
     document.addEventListener("input", (e) => {
+      if (e.target.matches?.("[data-total-odds]")) {
+        const fx = marginFixture(marginCurrentKey);
+        if (!fx) return;
+        marginTotalOddsSet(marginTotalOddsKey(fx, e.target.dataset.totalLabel), e.target.value.trim() || null);
+        refreshMarginTotalCells();
+        return;
+      }
       if (e.target.matches?.("[data-margin-odds]")) {
         const fx = marginFixture(marginCurrentKey);
         if (!fx) return;

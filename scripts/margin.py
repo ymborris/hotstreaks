@@ -299,11 +299,26 @@ def fit_league(games: list[dict], iters: int = 15) -> dict:
         raw = sum(x[0] * x[1] for x in last5) / sw
         trend[t] = max(-5.0, min(5.0, 0.5 * raw))
 
+    # total-points spread: weighted sd of combined scores around their
+    # weighted mean, shrunk toward a 20-point prior like sigma above
+    if games and sum_w > 0:
+        total_mean = total_pts_w / sum_w
+        total_var_w = sum(w[k] * ((g["hs"] + g["as"]) - total_mean) ** 2
+                          for k, g in enumerate(games))
+        total_var = total_var_w / sum_w
+    else:
+        total_mean = 0.0
+        total_var = 20.0 ** 2
+    sigma_total2 = (sum_w * total_var + 100.0 * 20.0 ** 2) / (sum_w + 100.0)
+    sigma_total = min(35.0, max(10.0, math.sqrt(sigma_total2)))
+
     return {
         "ratings": {teams[i]: ratings[i] for i in range(n)},
         "homeAdvantage": ha,
         "sigma": sigma,
         "leagueAvgPts": (total_pts_w / sum_w / 2.0) if games else 0.0,
+        "sigmaTotal": sigma_total,
+        "meanTotal": total_mean,
         "agg": agg,
         "trend": trend,
         "games": len(games),
@@ -373,6 +388,11 @@ def predict(state: dict, home: str, away: str, h2h_games: list[dict],
         sigma *= 1.05
     sigma = min(26.0, sigma)
 
+    sigma_total = state.get("sigmaTotal") or 20.0
+    if state["games"] < 60:
+        sigma_total *= 1.05
+    sigma_total = min(40.0, max(8.0, sigma_total))
+
     home_p, away_p, tie = directed_probs(mu, sigma)
     home_p, away_p = renormalise(home_p, away_p, tie)
     hp, ap, anyp = rounded_probs(home_p, away_p)
@@ -388,6 +408,8 @@ def predict(state: dict, home: str, away: str, h2h_games: list[dict],
         "sigma": r2(sigma),
         "expectedPointsHome": r2(exp_home),
         "expectedPointsAway": r2(exp_away),
+        "expectedTotal": r2(exp_home + exp_away),
+        "sigmaTotal": r2(sigma_total),
         "components": {
             "ratingHome": r2(r_h), "ratingAway": r2(r_a),
             "homeAdvantage": r2(ha),
