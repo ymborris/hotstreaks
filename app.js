@@ -2742,6 +2742,40 @@
       home win ${mgPct(p.winProb.home, 0)} / away ${mgPct(p.winProb.away, 0)}</div>`;
   }
 
+  let marginWinH = 0, marginStatusFilter = "all", marginSort = "kickoff";
+
+  function syncMarginSegs() {
+    document.querySelectorAll("[data-mstatus]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.mstatus === marginStatusFilter));
+    document.querySelectorAll("[data-msort]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.msort === marginSort));
+  }
+
+  function marginFilterLoad() {
+    try {
+      const p = JSON.parse(localStorage.getItem("hs_margin_filters") || "{}");
+      if ([0, 24, 72, 168].includes(+p.winH)) marginWinH = +p.winH;
+      if (["all", "upcoming", "started"].includes(p.status)) marginStatusFilter = p.status;
+      if (["kickoff", "likely", "closest"].includes(p.sort)) marginSort = p.sort;
+    } catch { /* first visit / private browsing */ }
+    const w = $("marginWindow");
+    if (w) w.value = String(marginWinH);
+    syncMarginSegs();
+  }
+
+  function marginFilterSave() {
+    try {
+      localStorage.setItem("hs_margin_filters", JSON.stringify({
+        winH: marginWinH, status: marginStatusFilter, sort: marginSort,
+      }));
+    } catch { /* private browsing */ }
+  }
+
+  function marginListTopProb(f) {
+    const pr = f.prediction?.probabilities?.any;
+    return Array.isArray(pr) && pr.length ? Math.max(...pr) : -1;
+  }
+
   function renderMarginList() {
     const list = $("marginList"), meta = $("marginMeta");
     if (!list) return;
@@ -2769,15 +2803,35 @@
     const leagueF = sel?.value || "";
     const q = ($("marginSearch")?.value || "").trim().toLowerCase();
     const dateF = $("marginDate")?.value || "";
-    const shown = (marginData.fixtures || []).filter((f) =>
-      (!leagueF || f.league === leagueF) &&
-      (!dateF || f.date === dateF) &&
-      (!q || `${f.home} ${f.away}`.toLowerCase().includes(q)));
+    const nowSec = Date.now() / 1000;
+    const shown = (marginData.fixtures || []).filter((f) => {
+      const t = f.ts || 0;
+      if (marginStatusFilter === "upcoming" && !(t > nowSec)) return false;
+      if (marginStatusFilter === "started" && !(t <= nowSec)) return false;
+      if (marginWinH > 0 && !(t > nowSec && t - nowSec <= marginWinH * 3600)) return false;
+      return (!leagueF || f.league === leagueF) &&
+        (!dateF || f.date === dateF) &&
+        (!q || `${f.home} ${f.away}`.toLowerCase().includes(q));
+    });
+    if (marginSort === "likely") {
+      shown.sort((a, b) => marginListTopProb(b) - marginListTopProb(a) || (a.ts || 0) - (b.ts || 0));
+    } else if (marginSort === "closest") {
+      shown.sort((a, b) => Math.abs(a.prediction?.expectedDifferential ?? Infinity) -
+        Math.abs(b.prediction?.expectedDifferential ?? Infinity) || (a.ts || 0) - (b.ts || 0));
+    } else {
+      shown.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    }
     const dq = marginData.dataQuality || {};
+    const filterBits = [];
+    if (marginWinH) filterBits.push(marginWinH === 24 ? "next 24h" : marginWinH === 72 ? "next 3 days" : "next 7 days");
+    if (marginStatusFilter !== "all") filterBits.push(marginStatusFilter);
+    if (marginSort === "likely") filterBits.push("sorted by most likely band");
+    if (marginSort === "closest") filterBits.push("sorted by closest expected margin");
     meta.textContent = `${shown.length} fixture(s) · built ${marginData.generatedAt || ""} · ` +
-      `${dq.historyGames ?? "—"} stored games (as of ${dq.historyAsOf || "—"})`;
+      `${dq.historyGames ?? "—"} stored games (as of ${dq.historyAsOf || "—"})` +
+      (filterBits.length ? ` · ${filterBits.join(" · ")}` : "");
     if (!shown.length) {
-      list.innerHTML = `<div class="empty">No fixtures match those filters. Clear the competition, team or date filter.</div>`;
+      list.innerHTML = `<div class="empty">No fixtures match those filters. Try widening the kickoff window or status, or clear the competition, team or date filter.</div>`;
     } else {
       list.innerHTML = shown.map((f) => {
         const p = f.prediction;
@@ -3433,14 +3487,37 @@
 
   function bindMargin() {
     // filters
-    for (const id of ["marginLeague", "marginDate"]) {
-      $(id)?.addEventListener("change", () => renderMarginList());
+    marginFilterLoad();
+    for (const id of ["marginLeague", "marginDate", "marginWindow"]) {
+      $(id)?.addEventListener("change", (e) => {
+        if (e.target.id === "marginWindow") {
+          marginWinH = +e.target.value || 0;
+          marginFilterSave();
+        }
+        renderMarginList();
+      });
     }
+    document.addEventListener("click", (e) => {
+      const st = e.target.closest("[data-mstatus]");
+      if (st) {
+        marginStatusFilter = st.dataset.mstatus;
+        syncMarginSegs(); marginFilterSave(); renderMarginList();
+        return;
+      }
+      const so = e.target.closest("[data-msort]");
+      if (so) {
+        marginSort = so.dataset.msort;
+        syncMarginSegs(); marginFilterSave(); renderMarginList();
+      }
+    });
     $("marginSearch")?.addEventListener("input", () => renderMarginList());
     $("marginReset")?.addEventListener("click", () => {
       if ($("marginLeague")) $("marginLeague").value = "";
       if ($("marginSearch")) $("marginSearch").value = "";
       if ($("marginDate")) $("marginDate").value = "";
+      if ($("marginWindow")) $("marginWindow").value = "0";
+      marginWinH = 0; marginStatusFilter = "all"; marginSort = "kickoff";
+      syncMarginSegs(); marginFilterSave();
       renderMarginList();
     });
     // margin finder controls

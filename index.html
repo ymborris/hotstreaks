@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="app.css?v=margin-finder" />
+  <link rel="stylesheet" href="app.css?v=margin-filters" />
   <style>
 :root {
   --bg: #0b0d11;
@@ -727,9 +727,28 @@ tr:hover td { background: #171b24; }
       <div class="margin-filters">
         <label>Competition<select class="select" id="marginLeague"><option value="">All competitions</option></select></label>
         <label>Team<input class="search" id="marginSearch" type="search" placeholder="Team name…" autocomplete="off" /></label>
+        <label>Kickoff window<select class="select" id="marginWindow" title="Show only fixtures kicking off within this window">
+          <option value="0">Any kickoff time</option>
+          <option value="24">Next 24 hours</option>
+          <option value="72">Next 3 days</option>
+          <option value="168">Next 7 days</option>
+        </select></label>
         <label>Date<input class="select" id="marginDate" type="date" /></label>
+        <span class="mg-finder-label" id="marginStatusLabel">Status</span>
+        <div class="mg-seg" id="marginStatusSeg" role="group" aria-labelledby="marginStatusLabel">
+          <button type="button" data-mstatus="all" class="active">All</button>
+          <button type="button" data-mstatus="upcoming">Upcoming</button>
+          <button type="button" data-mstatus="started">Started</button>
+        </div>
+        <span class="mg-finder-label" id="marginSortLabel">Sort by</span>
+        <div class="mg-seg" id="marginSortSeg" role="group" aria-labelledby="marginSortLabel">
+          <button type="button" data-msort="kickoff" class="active">Kickoff time</button>
+          <button type="button" data-msort="likely">Most likely</button>
+          <button type="button" data-msort="closest">Closest game</button>
+        </div>
         <button class="chip" id="marginReset" type="button">Reset</button>
       </div>
+      <p class="margin-meta">Started = scheduled kickoff has passed; margin estimates are pre-match — no live scores are used.</p>
       <div id="marginMeta" class="margin-meta" aria-live="polite"></div>
       <div id="marginList"><div class="empty">Loading winning-margin analysis…</div></div>
 
@@ -2055,7 +2074,7 @@ window.HS_DASH = { closeFilters: closeStreakFilters, ensureStreaks, selectSport 
   </script>
   <!-- the app itself: home feed, outlook, AI chain (loaded after the dash
        inline script so window.HS_DASH is always defined first) -->
-  <script src="flex.js?v=margin-finder"></script>
-  <script src="app.js?v=margin-finder"></script>
+  <script src="flex.js?v=margin-filters"></script>
+  <script src="app.js?v=margin-filters"></script>
 <script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a3bbf1483d2026a4',t:'MTc4OTUyMDUxMw=='};var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
