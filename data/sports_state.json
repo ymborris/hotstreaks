@@ -63,7 +63,7 @@
   "mlb": "2024-03-31",
   "nba": "2024-03-31",
   "nbb": "2024-07-05",
-  "nbl": "2025-09-24",
+  "nbl": "2024-07-05",
   "ncaaf": "2024-03-31",
   "ncaam": "2024-04-01",
   "ncaaw": "2024-04-01",
@@ -77,7 +77,7 @@
  },
  "el_status": {
   "E": {
-   "entered_at": "2026-12-22T04:32:54+01:00"
+   "entered_at": "2026-12-22T04:38:03+01:00"
   },
   "E:E2024": {
    "fetch_ok": true,
@@ -94,8 +94,93 @@
    "parsed": 0,
    "raw": 380
   },
+  "E:sample": {
+   "audience": 0,
+   "audienceConfirmed": false,
+   "confirmedDate": true,
+   "confirmedHour": true,
+   "date": "str:2027-04-16T20:30:00",
+   "gameCode": 379,
+   "group": {
+    "id": "str:c3243224-039c-4e93-9e16-",
+    "name": "str:Group Regular Season",
+    "order": 1,
+    "rawName": "str:Regular Season"
+   },
+   "id": "str:b4377faa-0f7f-445d-a2c6-",
+   "identifier": "str:E2026_379",
+   "local": {
+    "club": {
+     "abbreviatedName": "str:FC Barcelona",
+     "code": "str:BAR",
+     "editorialName": "str:Barca",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:FC Barcelona",
+     "tvCode": "str:BAR"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "localDate": "str:2027-04-16T20:30:00",
+   "localTimeZone": 2,
+   "operationsCode": null,
+   "phaseType": {
+    "alias": "str:REGULAR SEASON",
+    "code": "str:RS",
+    "isGroupPhase": true,
+    "name": "str:Regular Season"
+   },
+   "played": false,
+   "referee1": null,
+   "referee2": null,
+   "road": {
+    "club": {
+     "abbreviatedName": "str:Partizan",
+     "code": "str:PAR",
+     "editorialName": "str:Partizan",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:Partizan Mozzart Bet Bel",
+     "tvCode": "str:PAR"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "round": 38,
+   "roundAlias": "str:Round 38",
+   "roundName": "str:Round 38",
+   "season": {
+    "alias": "str:2026-27",
+    "code": "str:E2026",
+    "competitionCode": "str:E",
+    "name": "str:EuroLeague 2026-27",
+    "startDate": "str:2026-07-01T00:00:00",
+    "year": 2026
+   },
+   "socialFeed": "str:",
+   "utcDate": "str:2027-04-16T18:30:00Z"
+  },
   "U": {
-   "entered_at": "2026-12-22T04:32:55+01:00"
+   "entered_at": "2026-12-22T04:38:04+01:00"
   },
   "U:U2024": {
    "fetch_ok": true,
@@ -111,10 +196,95 @@
    "fetch_ok": true,
    "parsed": 0,
    "raw": 224
+  },
+  "U:sample": {
+   "audience": 0,
+   "audienceConfirmed": false,
+   "confirmedDate": true,
+   "confirmedHour": true,
+   "date": "str:2027-01-13T21:00:00",
+   "gameCode": 213,
+   "group": {
+    "id": "str:93ea0bac-1c18-426b-b884-",
+    "name": "str:Group B",
+    "order": 2,
+    "rawName": "str:B"
+   },
+   "id": "str:79ff91b7-8961-45be-9580-",
+   "identifier": "str:U2026_213",
+   "local": {
+    "club": {
+     "abbreviatedName": "str:LL Tenerife",
+     "code": "str:TNF",
+     "editorialName": "str:La Laguna Tenerife",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:La Laguna Tenerife",
+     "tvCode": "str:LLT"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "localDate": "str:2027-01-13T20:00:00",
+   "localTimeZone": 0,
+   "operationsCode": null,
+   "phaseType": {
+    "alias": "str:REGULAR SEASON",
+    "code": "str:RS",
+    "isGroupPhase": true,
+    "name": "str:Regular Season"
+   },
+   "played": false,
+   "referee1": null,
+   "referee2": null,
+   "road": {
+    "club": {
+     "abbreviatedName": "str:Siauliai ",
+     "code": "str:SIA",
+     "editorialName": "str:Siauliai ",
+     "images": {
+      "crest": "str"
+     },
+     "isVirtual": false,
+     "name": "str:Siauliai Basketball",
+     "tvCode": "str:SIA"
+    },
+    "partials": {
+     "extraPeriods": {},
+     "partials1": 0,
+     "partials2": 0,
+     "partials3": 0,
+     "partials4": 0
+    },
+    "score": 0,
+    "standingsScore": 0
+   },
+   "round": 14,
+   "roundAlias": "str:Round 14",
+   "roundName": "str:Round 14",
+   "season": {
+    "alias": "str:2026-27",
+    "code": "str:U2026",
+    "competitionCode": "str:U",
+    "name": "str:EuroCup 2026-27",
+    "startDate": "str:2026-07-01T00:00:00",
+    "year": 2026
+   },
+   "socialFeed": "str:",
+   "utcDate": "str:2027-01-13T20:00:00Z"
   }
  },
  "hl_status": {
-  "checked_at": "2026-12-22T04:32:53+01:00",
+  "checked_at": "2026-12-22T04:38:03+01:00",
   "key_present": false
  }
 }
