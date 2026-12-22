@@ -828,9 +828,10 @@ def main() -> int:
         competitions_out.append({
             "key": None, "label": c["label"], "providerSlug": None,
             "enabled": False, "status": "not_in_provider_catalogue",
-            "note": ("Requested competition; ESPN's core basketball catalogue "
-                     "(21 leagues, verified 2026-12-22) does not list it, so it "
-                     "is not claimed as supported."),
+            "note": ("Requested competition; no wired provider currently "
+                     "serves it (absent from ESPN's catalogue and no other "
+                     "verified free feed wired yet), so it is not claimed "
+                     "as supported."),
             "region": c.get("region"), "games": 0, "teams": 0,
             "lastGame": None, "nextGame": None, "fixtures": 0,
         })
@@ -841,8 +842,9 @@ def main() -> int:
 
     payload = {
         "generatedAt": datetime.now(WAT).isoformat(timespec="seconds"),
-        "source": ("Stored ESPN scoreboard history (data/sports_history/"
-                   "basketball.jsonl) + fixtures from data/sports.json"),
+        "source": ("Stored results history (ESPN scoreboards + EuroLeague "
+                   "public feed; data/sports_history/basketball.jsonl) + "
+                   "fixtures from data/sports.json"),
         "bands": [{"label": BAND_LABELS[i], "lo": lo, "hi": hi}
                   for i, (lo, hi) in enumerate(MARGIN_BANDS)],
         "model": {
@@ -856,7 +858,7 @@ def main() -> int:
                         "trend": "additive, last-5 residuals x0.5, capped",
                         "headToHead": "additive, residuals shrunk n/(n+6), halved, capped +-3"},
             "recencyHalfLifeDays": HALF_LIFE_DAYS,
-            "injuries": "unavailable -- the ESPN scoreboard pipeline stores no injury feed",
+            "injuries": "unavailable -- the results pipelines store no injury feed",
             "odds": "none stored or invented -- value is judged only against odds the user enters",
         },
         "dataQuality": {

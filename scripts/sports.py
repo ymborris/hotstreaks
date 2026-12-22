@@ -402,7 +402,7 @@ BASKETBALL_WINDOW_DATES = dict(_BB_WINDOW_DATES)
 
 ESPNSRC = {
     ("basketball", _c["key"]): ("basketball", _c["provider_slug"], _c["label"])
-    for _c in _BB_ENABLED
+    for _c in _BB_ENABLED if _c.get("provider", "espn") == "espn"
 }
 ESPNSRC.update({
     ("amfootball", "nfl"):   ("football", "nfl", "NFL"),
@@ -444,6 +444,8 @@ def upcoming_for(lgkey: str) -> dict[str, list[dict]]:
         return upcoming_mlb()
     if lgkey == "nhl":
         return upcoming_nhl()
+    if _euroleague_provider(lgkey):
+        return euroleague_upcoming(lgkey)
     return espn_upcoming(lgkey)
 
 
@@ -453,6 +455,8 @@ def league_fetcher(sport: str, lgkey: str, day: str) -> list[dict]:
         return fetch_mlb_day(day)
     if lgkey == "nhl":
         return fetch_nhl_day(day)
+    if _euroleague_provider(lgkey):
+        return fetch_euroleague_day(lgkey, day)
     return fetch_espn_day(lgkey, day)
 
 
@@ -673,6 +677,205 @@ def espn_upcoming(lgkey: str) -> dict[str, list[dict]]:
     return out
 
 
+# ---------------------------------------------------------- EuroLeague feed
+# EuroLeague (E) and EuroCup (U) come from EuroLeague Basketball's public
+# Competition Engine feed (api-live.euroleague.net), not ESPN: ESPN lists
+# EuroLeague in its catalogue but returns no events for it (verified
+# 2026-12-22), and does not list EuroCup at all. The feed is season based
+# -- one request returns a whole season's games -- so seasons are fetched
+# once per run into a cache (current season + previous two) and the day
+# walker filters by date. The feed is public and unauthenticated but
+# unofficial: it wants a browser-like User-Agent (HEADERS already sends
+# one) and rate-limits if hammered; we make ~8 requests per run, and any
+# failure degrades to "no games" for that league rather than failing the
+# run. Parsing is defensive about field names, and a game whose score
+# cannot be parsed is skipped -- never fabricated.
+EL_BASE = "https://api-live.euroleague.net/v2/competitions"
+EL_SEASONS = 3                      # current season + previous two
+_EL_CACHE: dict[str, dict[str, list[dict]]] = {}
+_EL_LOCK = threading.Lock()
+
+
+def _el_get(url: str):
+    try:
+        return http_json(url)
+    except Exception as e:          # http_text raises on 403/401 (blocked)
+        log(f"  euroleague feed: {type(e).__name__} for {url}")
+        return None
+
+
+def _el_list(payload) -> list:
+    """Games/seasons list out of whatever envelope the feed returns."""
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for k in ("data", "games", "items", "results", "content"):
+            v = payload.get(k)
+            if isinstance(v, list):
+                return v
+    return []
+
+
+def _el_int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return None
+
+
+def _el_team(g: dict, keys) -> dict:
+    for k in keys:
+        t = g.get(k)
+        if isinstance(t, dict):
+            return t
+    return {}
+
+
+def _el_score(g: dict, team: dict, top_keys, team_keys, quarter_keys):
+    """Total points for one side: direct score fields first, then a
+    quarter-by-quarter list (4 entries = quarters, 5 = quarters + total)."""
+    for src, keys in ((g, top_keys), (team, team_keys)):
+        for k in keys:
+            v = _el_int(src.get(k)) if isinstance(src, dict) else None
+            if v is not None:
+                return v
+    for src in (g, team):
+        for k in quarter_keys:
+            qs = src.get(k) if isinstance(src, dict) else None
+            if isinstance(qs, list) and qs:
+                vals = [_el_int(x) for x in qs]
+                if any(v is None for v in vals):
+                    continue
+                if len(vals) >= 5 and sum(vals[:4]) == vals[4]:
+                    return vals[4]
+                if len(vals) == 4:
+                    return sum(vals)
+                if len(vals) == 5:
+                    return sum(vals[:4])
+    return None
+
+
+def _el_parse_game(g, code: str, season: str, idx: int):
+    """One raw feed game -> normalised dict, or None if unusable."""
+    if not isinstance(g, dict):
+        return None
+    home = _el_team(g, ("localTeam", "local", "homeTeam", "home", "teamLocal"))
+    away = _el_team(g, ("roadTeam", "road", "awayTeam", "away", "teamRoad"))
+
+    def tname(t: dict) -> str:
+        for k in ("name", "editorialName", "abbreviatedName", "displayName", "fullName"):
+            v = (t.get(k) or "") if isinstance(t, dict) else ""
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+        return ""
+
+    hn, an = tname(home), tname(away)
+    iso = ""
+    for k in ("dateTimeUTC", "utcDate", "dateUTC", "dateUtc", "date", "dateTimeLocal"):
+        v = g.get(k)
+        if isinstance(v, str) and v:
+            iso = v
+            break
+    if not hn or not an or not iso:
+        return None
+    hs = _el_score(g, home,
+                   ("scoreLocal", "localScore", "homeScore", "pointsLocal", "localPoints"),
+                   ("points", "score", "totalPoints", "pointsTotal"),
+                   ("localPointsByQuarter", "pointsByQuarterLocal", "homePointsByQuarter"))
+    as_ = _el_score(g, away,
+                    ("scoreRoad", "roadScore", "awayScore", "pointsRoad", "roadPoints"),
+                    ("points", "score", "totalPoints", "pointsTotal"),
+                    ("roadPointsByQuarter", "pointsByQuarterRoad", "awayPointsByQuarter"))
+    venue = g.get("venue")
+    venue = venue.get("name", "") if isinstance(venue, dict) else (venue or g.get("venueName", "") or "")
+    date, ts = wat_date(iso)
+    gc = g.get("gameCode") or g.get("game_code") or g.get("code") or idx
+    return {"id": f"euro-{code}-{season}-{gc}", "season": season,
+            "date": date, "ts": ts, "iso": iso, "home": hn, "away": an,
+            "hs": hs, "as": as_, "played": g.get("played"),
+            "venue": str(venue or ""),
+            "round": str(g.get("round") or g.get("roundName") or "")}
+
+
+def _euroleague_ensure(code: str) -> dict[str, list[dict]]:
+    """Season cache for one competition code ('E'/'U'): the newest
+    EL_SEASONS seasons, parsed. Fetched once per process, lock-guarded
+    because the day walker calls from a thread pool."""
+    cached = _EL_CACHE.get(code)
+    if cached is not None:
+        return cached
+    with _EL_LOCK:
+        cached = _EL_CACHE.get(code)
+        if cached is not None:
+            return cached
+        seasons: dict[str, list[dict]] = {}
+        codes = [str(s.get("code")) for s in _el_list(_el_get(f"{EL_BASE}/{code}/seasons"))
+                 if isinstance(s, dict) and s.get("code")]
+        for sc in sorted(codes, reverse=True)[:EL_SEASONS]:
+            raw = _el_list(_el_get(f"{EL_BASE}/{code}/seasons/{sc}/games"))
+            parsed = [p for i, g in enumerate(raw)
+                      if (p := _el_parse_game(g, code, sc, i))]
+            seasons[sc] = parsed
+            log(f"  euroleague {code} {sc}: {len(parsed)} games parsed ({len(raw)} raw)")
+        _EL_CACHE[code] = seasons
+        return seasons
+
+
+def _euroleague_provider(lgkey: str):
+    """Competition code ('E'/'U') if this league is served by the
+    EuroLeague feed, else None (ESPN leagues fall through)."""
+    c = _BB_BY_KEY.get(lgkey) or {}
+    return c.get("provider_slug") if c.get("provider") == "euroleague" else None
+
+
+def fetch_euroleague_day(lgkey: str, day: str) -> list[dict]:
+    """Played games (WAT date == day) for a EuroLeague-feed league."""
+    code = _euroleague_provider(lgkey)
+    if not code:
+        return []
+    label = (_BB_BY_KEY.get(lgkey) or {}).get("label", lgkey)
+    out = []
+    for games in _euroleague_ensure(code).values():
+        for p in games:
+            if p["date"] != day or p["played"] is False:
+                continue
+            hs, as_ = p["hs"], p["as"]
+            if hs is None or as_ is None or (hs == 0 and as_ == 0):
+                continue
+            out.append(rec(p["id"], "basketball", label, p["iso"],
+                           p["home"], p["away"], hs, as_,
+                           {"venue": p["venue"], "euroleague": p["id"],
+                            "round": p["round"]}))
+    return out
+
+
+def euroleague_upcoming(lgkey: str) -> dict[str, list[dict]]:
+    """Unplayed games in the next FIXTURE_DAYS days, keyed by both teams
+    (same shape as espn_upcoming)."""
+    code = _euroleague_provider(lgkey)
+    if not code:
+        return {}
+    label = (_BB_BY_KEY.get(lgkey) or {}).get("label", lgkey)
+    today = datetime.now(WAT).date()
+    last = today + timedelta(days=FIXTURE_DAYS)
+    out: dict[str, list[dict]] = {}
+    for games in _euroleague_ensure(code).values():
+        for p in games:
+            if p["played"] is True or not p["date"]:
+                continue
+            try:
+                d = datetime.strptime(p["date"], "%Y-%m-%d").date()
+            except ValueError:
+                continue
+            if d < today or d > last:
+                continue
+            for nm in (p["home"], p["away"]):
+                out.setdefault(nm, []).append({
+                    "home": p["home"], "away": p["away"], "league": label,
+                    "iso": p["iso"], "venue": p["venue"]})
+    return out
+
+
 # ---------------------------------------------------------------- match stats
 STAT_KEYS = {
     "turnovers": "turn", "netPassingYards": "pass", "totalYards": "tot",
@@ -761,7 +964,7 @@ SOURCE = {
     "amfootball": ("American football", "NFL · NCAA", fetch_nfl),
     "baseball": ("Baseball", "MLB", fetch_mlb_day),
     "icehockey": ("Ice hockey", "NHL", fetch_nhl_day),
-    "basketball": ("Basketball", "NBA · NCAA · G League · NBL · NBB · FIBA · Olympics", lambda d: None),
+    "basketball": ("Basketball", "NBA · NCAA · EuroLeague · EuroCup · G League · NBL · NBB · FIBA · Olympics", lambda d: None),
     "tennis": ("Tennis", "ATP", lambda d: None),
 }
 DAY_SOURCES = {"baseball", "icehockey", "basketball", "tennis"}

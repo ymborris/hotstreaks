@@ -204,7 +204,7 @@ clears the 15-leg Flexi minimum.
 | Sport | Leagues | Source | Notes |
 |---|---|---|---|
 | American football | **NFL, NCAA** | nflverse `games.csv` (NFL) + ESPN (college) | NFL is one request for the whole archive, including closing **spread and total lines**; college is walked day by day |
-| Basketball | **NBA, WNBA, NCAA men, NCAA women, NBA G League, NBL (Australia), NBB (Brazil), FIBA World Cup, FIBA Americas, Olympics men, Olympics women** | ESPN scoreboard | one request per date per league; falls back to the ESPN core API. The enabled list lives in `scripts/basketball_registry.py` — only competitions whose ESPN feed returns real events are enabled. ACB / EuroLeague / LBA / LNB exist in ESPN's catalogue but return no events, so they are **not** claimed; summer leagues are excluded (franchise-name collisions) and the other requested leagues are not in ESPN's catalogue at all. Tournament windows (FIBA, Olympics) are fetched once per window dating back several years |
+| Basketball | **NBA, WNBA, NCAA men, NCAA women, NBA G League, NBL (Australia), NBB (Brazil), FIBA World Cup, FIBA Americas, Olympics men, Olympics women, EuroLeague, EuroCup** | ESPN scoreboard + EuroLeague public feed | ESPN leagues: one request per date per league, falls back to the ESPN core API. **EuroLeague/EuroCup** come from EuroLeague Basketball's own public feed (`api-live.euroleague.net`, verified 2026-12-22: full-season games lists with scores) because ESPN lists EuroLeague but returns no events for it and does not list EuroCup at all; the feed is season-based, so `sports.py` syncs the current season plus the previous two and the day-walker filters by date. The enabled list lives in `scripts/basketball_registry.py` — only competitions whose provider returns real events are enabled. ACB / LBA / LNB exist in ESPN's catalogue but return no events, so they are **not** claimed (ACB's own API is key-gated with restrictive database terms and is deliberately not wired); summer leagues are excluded (franchise-name collisions), and the other requested leagues (Basketball Champions League, the European domestic top flights, Japan B.League, China CBA …) are served by no wired provider yet — the registry panel says so honestly rather than implying coverage. Tournament windows (FIBA, Olympics) are fetched once per window dating back several years |
 | Baseball | MLB | `statsapi.mlb.com` (official MLB) | day schedules, walked back chunk by chunk |
 | Ice hockey | NHL | `api-web.nhle.com` (official NHL) | day schedules, and the NHL's weekly payload is filtered to the requested day |
 | Tennis | **ATP, WTA** | ESPN scoreboard | every singles match of the day with set scores; men's and women's draws are read separately |
@@ -319,6 +319,19 @@ window was never fetched — see `sports_state.json` cursors), so NCAA baselines
 are early-season-shaped until that window is backfilled; the model flags this.
 Newer competitions (G League, NBL, NBB, FIBA, Olympics) start with no history and
 their baselines are labelled *limited history* until games accumulate.
+EuroLeague and EuroCup (added 2026-12-22 via EuroLeague Basketball's public
+feed) behave the same way: the first nightly sync backfills the current season
+plus the previous two through the normal day-walker, so until those games are
+stored they are labelled *enabled — first backfill pending*, not supported.
+Still absent: the Basketball Champions League and the European domestic top
+flights (ACB, BBL, LNB/LNB Élite, LBA, Basketbol Süper Ligi, Greek Basket
+League, ABA League, LKL, Israel Premier League) plus Japan B.League, China
+CBA and the other requested leagues — ESPN does not serve them, Sofascore
+(the obvious aggregator) blocks datacentre IPs, and ACB's own API is
+key-gated with restrictive terms. They stay listed as unavailable in the
+registry panel until a verified free feed exists; a free aggregator key
+(e.g. Highlightly's free tier, 340+ leagues) would unlock most of them if you
+ever want to sign up for one.
 
 ### What is tracked
 

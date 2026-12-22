@@ -9,14 +9,26 @@ competitions flow into ``scripts/sports.py`` (ESPN source map, day walker,
 upcoming fixtures) and into ``scripts/margin.py`` (competition baselines),
 while disabled ones are reported with the reason they are not enabled.
 
-The provider is ESPN's keyless scoreboard (``site.web.api.espn.com``), the
-same host the existing NBA/NCAA pipeline already uses. ESPN's core API
-catalogue (``sports.core.api.espn.com/v2/sports/basketball/leagues``) listed
-21 basketball leagues when this registry was verified on 2026-12-22. Four of
-them (ACB, EuroLeague, LBA, LNB) are catalogue stubs: the scoreboard returns
-league metadata with an empty calendar and no events, so they are recorded
-here as ``catalogue_stub`` and deliberately NOT enabled -- a league is only
-claimed as supported once its scoreboard actually returns fixtures/results.
+Two providers feed the enabled competitions:
+
+- ESPN's keyless scoreboard (``site.web.api.espn.com``), the host the
+  existing NBA/NCAA pipeline already uses. ESPN's core API catalogue
+  (``sports.core.api.espn.com/v2/sports/basketball/leagues``) listed 21
+  basketball leagues when verified on 2026-12-22; ACB, LBA and LNB are
+  catalogue stubs there (metadata, empty calendar, no events) and stay
+  disabled. ESPN also lists EuroLeague but returns no events for it, so
+  EuroLeague/EuroCup come from the second provider instead.
+- EuroLeague Basketball's public Competition Engine feed
+  (``api-live.euroleague.net``), the same unauthenticated JSON behind
+  euroleaguebasketball.net: seasons and full-season games lists for
+  ``E`` (EuroLeague) and ``U`` (EuroCup). Verified 2026-12-22 -- the
+  seasons endpoints list E2026/U2026 as current and the E games endpoint
+  returns the complete 380-game schedule with scores. Competitions served
+  by this provider carry ``"provider": "euroleague"`` and their
+  ``provider_slug`` is the competition code, not an ESPN slug.
+
+A league is only claimed as supported once its provider actually returns
+fixtures/results -- catalogue presence alone never enables a league.
 
 Status meanings
 ---------------
@@ -105,20 +117,34 @@ COMPETITIONS = [
                       "2024-08-03", "2024-08-04", "2024-08-07", "2024-08-09",
                       "2024-08-11"]},
 
+    # ------------------------------------ EuroLeague-feed competitions
     # --------------------------------- ESPN catalogue stubs (no event feed)
     {"key": "acb", "label": "ACB (Spain)", "provider_slug": "acb",
      "enabled": False, "status": "catalogue_stub",
      "note": ("NOT enabled: ESPN lists 'ACB Copa del Rey' metadata but the "
               "scoreboard returned an empty calendar and zero events for "
-              "in-season December 2026 dates probed on 2026-12-22. Re-probe "
-              "before enabling -- do not claim ACB coverage until events "
-              "actually flow.")},
-    {"key": "euroleague", "label": "EuroLeague", "provider_slug": "euroleague",
-     "enabled": False, "status": "catalogue_stub",
-     "note": ("NOT enabled: ESPN lists a Euroleague league id, but the "
-              "scoreboard returned an empty calendar and zero events for "
-              "December 2026 dates probed on 2026-12-22. Re-probe before "
-              "enabling.")},
+              "in-season December 2026 dates probed on 2026-12-22. ACB's "
+              "own api2.acb.com API exists but needs an API key shipped in "
+              "the site bundle, and ACB's terms restrict database reuse, "
+              "so it is deliberately not wired. Do not claim ACB coverage "
+              "until events actually flow through an approved source.")},
+    {"key": "euroleague", "label": "EuroLeague", "provider": "euroleague",
+     "provider_slug": "E", "enabled": True, "status": "enabled",
+     "note": ("Served by EuroLeague Basketball's public feed "
+              "(api-live.euroleague.net), NOT ESPN: ESPN lists a Euroleague "
+              "league id but returns an empty calendar and zero events "
+              "(probed 2026-12-22). The official feed was verified the same "
+              "day: its seasons endpoint lists E2026 (2026-27) as current "
+              "and the games endpoint returns the full 380-game schedule "
+              "with scores. sports.py syncs the current season plus the "
+              "previous two; the day-walker backfills over the first runs.")},
+    {"key": "eurocup", "label": "EuroCup", "provider": "euroleague",
+     "provider_slug": "U", "enabled": True, "status": "enabled",
+     "note": ("EuroLeague Basketball's second-tier club competition, same "
+              "public feed as EuroLeague (competition code U). Verified "
+              "2026-12-22: the seasons endpoint lists U2026 (2026-27) as "
+              "current. Previously recorded as not-in-catalogue because "
+              "ESPN does not list it at all.")},
     {"key": "lba", "label": "Lega Basket Serie A (Italy)", "provider_slug": "lba",
      "enabled": False, "status": "catalogue_stub",
      "note": ("NOT enabled: ESPN lists 'Lega Basket Serie A' metadata but the "
@@ -166,7 +192,6 @@ COMPETITIONS = [
 # implying coverage. Add a provider slug here only after probing it.
 REQUESTED_NOT_IN_CATALOGUE = [
     {"label": "Basketball Champions League (BCL)", "region": "Europe / FIBA"},
-    {"label": "EuroCup", "region": "Europe"},
     {"label": "FIBA Europe Cup", "region": "Europe / FIBA"},
     {"label": "France: Pro B", "region": "France"},
     {"label": "Germany: Basketball Bundesliga (BBL)", "region": "Germany"},
