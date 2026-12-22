@@ -58,7 +58,8 @@ class TestRegistry(unittest.TestCase):
     def test_eurocup_no_longer_requested_missing(self):
         labels = [c["label"] for c in reg.REQUESTED_NOT_IN_CATALOGUE]
         self.assertNotIn("EuroCup", labels)
-        self.assertIn("Basketball Champions League (BCL)", labels)
+        # BCL likewise moved out when it was wired via Highlightly
+        self.assertNotIn("Basketball Champions League (BCL)", labels)
 
     def test_sports_wiring(self):
         bb = sports.LEAGUE_SOURCES["basketball"]

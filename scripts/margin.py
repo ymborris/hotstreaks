@@ -843,8 +843,8 @@ def main() -> int:
     payload = {
         "generatedAt": datetime.now(WAT).isoformat(timespec="seconds"),
         "source": ("Stored results history (ESPN scoreboards + EuroLeague "
-                   "public feed; data/sports_history/basketball.jsonl) + "
-                   "fixtures from data/sports.json"),
+                   "and Highlightly feeds; data/sports_history/"
+                   "basketball.jsonl) + fixtures from data/sports.json"),
         "bands": [{"label": BAND_LABELS[i], "lo": lo, "hi": hi}
                   for i, (lo, hi) in enumerate(MARGIN_BANDS)],
         "model": {

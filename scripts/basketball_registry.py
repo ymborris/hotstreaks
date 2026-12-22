@@ -26,14 +26,27 @@ Two providers feed the enabled competitions:
   returns the complete 380-game schedule with scores. Competitions served
   by this provider carry ``"provider": "euroleague"`` and their
   ``provider_slug`` is the competition code, not an ESPN slug.
+- Highlightly's Basketball API (``basketball.highlightly.net``): a
+  free-tier aggregator (100 requests/day, no card) covering 340+ leagues
+  including ACB, BBL, LNB, Lega A, BSL, Greek Basket League, B.League and
+  CBA. Key-gated via the ``HIGHLIGHTLY_API_KEY`` env var (a GitHub Actions
+  secret); without a key the fetcher no-ops and these competitions stay
+  honestly at ``enabled_no_data_yet``. League ids are discovered at
+  runtime by name (``hl_names`` candidates + optional
+  ``provider_country``), never guessed. The daily quota is paced by
+  design: seasons sync once into state, completed seasons are then
+  skipped, and a quota guard stops fetching when the day's allowance
+  runs low.
 
 A league is only claimed as supported once its provider actually returns
 fixtures/results -- catalogue presence alone never enables a league.
 
 Status meanings
 ---------------
-enabled            Events verified on the scoreboard (probed 2026-12-22);
-                   the pipeline walks it day by day.
+enabled            Provider verified to return events (probed 2026-12-22),
+                   or -- for Highlightly entries -- attempted nightly when
+                   HIGHLIGHTLY_API_KEY is set. margin.py only reports a
+                   league as supported once games are actually stored.
 catalogue_stub     ESPN lists the league but returns no events/calendar.
 excluded_exhibition ESPN carries it, but the squads are exhibition/summer
                    sides sharing NBA franchise names, which would corrupt
@@ -118,16 +131,17 @@ COMPETITIONS = [
                       "2024-08-11"]},
 
     # ------------------------------------ EuroLeague-feed competitions
-    # --------------------------------- ESPN catalogue stubs (no event feed)
-    {"key": "acb", "label": "ACB (Spain)", "provider_slug": "acb",
-     "enabled": False, "status": "catalogue_stub",
-     "note": ("NOT enabled: ESPN lists 'ACB Copa del Rey' metadata but the "
-              "scoreboard returned an empty calendar and zero events for "
-              "in-season December 2026 dates probed on 2026-12-22. ACB's "
-              "own api2.acb.com API exists but needs an API key shipped in "
-              "the site bundle, and ACB's terms restrict database reuse, "
-              "so it is deliberately not wired. Do not claim ACB coverage "
-              "until events actually flow through an approved source.")},
+    # ---------------------- Highlightly-served competitions (free tier)
+    {"key": "acb", "label": "ACB", "provider": "highlightly",
+     "provider_slug": "ACB", "provider_country": "ES",
+     "hl_names": ["ACB", "Liga ACB"],
+     "enabled": True, "status": "enabled",
+     "note": ("Spain's Liga ACB via the Highlightly Basketball API (free "
+              "tier). ESPN lists ACB but returns no events; ACB's own "
+              "api2.acb.com needs a site-bundle key and its terms restrict "
+              "database reuse, so it stays unwired. Enabled here means "
+              "'attempted nightly when HIGHLIGHTLY_API_KEY is set' -- "
+              "supported only once games are actually stored.")},
     {"key": "euroleague", "label": "EuroLeague", "provider": "euroleague",
      "provider_slug": "E", "enabled": True, "status": "enabled",
      "note": ("Served by EuroLeague Basketball's public feed "
@@ -145,17 +159,96 @@ COMPETITIONS = [
               "2026-12-22: the seasons endpoint lists U2026 (2026-27) as "
               "current. Previously recorded as not-in-catalogue because "
               "ESPN does not list it at all.")},
-    {"key": "lba", "label": "Lega Basket Serie A (Italy)", "provider_slug": "lba",
-     "enabled": False, "status": "catalogue_stub",
-     "note": ("NOT enabled: ESPN lists 'Lega Basket Serie A' metadata but the "
-              "scoreboard returned an empty calendar and zero events for "
-              "in-season December 2026 dates probed on 2026-12-22.")},
-    {"key": "lnb", "label": "LNB (unconfirmed listing)", "provider_slug": "lnb",
-     "enabled": False, "status": "catalogue_stub",
-     "note": ("NOT enabled: ESPN lists this slug as 'Liga Nacional de "
-              "Baloncesto' (which does not confirm France's Betclic Élite) "
-              "with an empty calendar and zero events in December 2026 "
-              "probes. Ambiguous and eventless -- not claimed.")},
+    {"key": "lba", "label": "Lega Basket Serie A", "provider": "highlightly",
+     "provider_slug": "Lega A", "provider_country": "IT",
+     "hl_names": ["Lega A", "Lega Basket Serie A", "Serie A"],
+     "enabled": True, "status": "enabled",
+     "note": ("Italy's Lega Basket Serie A via Highlightly ('Lega A'). "
+              "ESPN lists it but returns no events (probed 2026-12-22).")},
+    {"key": "lnb", "label": "LNB Élite", "provider": "highlightly",
+     "provider_slug": "LNB", "provider_country": "FR",
+     "hl_names": ["LNB", "LNB Élite", "Betclic Élite", "Pro A"],
+     "enabled": True, "status": "enabled",
+     "note": ("France's LNB Élite via Highlightly ('LNB'). ESPN's 'lnb' slug "
+              "was an ambiguous, eventless listing (probed 2026-12-22) and "
+              "is not what serves this competition.")},
+
+    # More Highlightly-served competitions. Discovery is by name at
+    # runtime; a league Highlightly does not carry stays honestly at
+    # enabled_no_data_yet instead of being faked.
+    {"key": "bcl", "label": "Basketball Champions League",
+     "provider": "highlightly", "provider_slug": "Basketball Champions League",
+     "hl_names": ["Basketball Champions League", "Champions League"],
+     "enabled": True, "status": "enabled",
+     "note": "FIBA's Basketball Champions League via Highlightly."},
+    {"key": "bbl", "label": "BBL", "provider": "highlightly",
+     "provider_slug": "BBL", "provider_country": "DE",
+     "hl_names": ["BBL", "Basketball Bundesliga"],
+     "enabled": True, "status": "enabled",
+     "note": "Germany's Basketball Bundesliga via Highlightly."},
+    {"key": "lnb-prob", "label": "Pro B", "provider": "highlightly",
+     "provider_slug": "Pro B", "provider_country": "FR",
+     "hl_names": ["Pro B"],
+     "enabled": True, "status": "enabled",
+     "note": "France's Pro B (second tier) via Highlightly."},
+    {"key": "bsl", "label": "Basketbol Süper Ligi", "provider": "highlightly",
+     "provider_slug": "BSL", "provider_country": "TR",
+     "hl_names": ["BSL", "Basketbol Süper Ligi", "Turkish Basketball Super League"],
+     "enabled": True, "status": "enabled",
+     "note": "Türkiye's Basketbol Süper Ligi via Highlightly ('BSL')."},
+    {"key": "greek-basket-league", "label": "Greek Basket League",
+     "provider": "highlightly", "provider_slug": "Basket League",
+     "provider_country": "GR",
+     "hl_names": ["Basket League", "Greek Basket League", "Greek Basket League A1"],
+     "enabled": True, "status": "enabled",
+     "note": "Greece's top league via Highlightly ('Basket League')."},
+    {"key": "israel-premier-league", "label": "Israeli Premier League",
+     "provider": "highlightly", "provider_slug": "Premier League",
+     "provider_country": "IL",
+     "hl_names": ["Premier League", "Israeli Premier League", "Ligat HaAl"],
+     "enabled": True, "status": "enabled",
+     "note": ("Israel's top league via Highlightly; the IL country code "
+              "disambiguates the generic 'Premier League' name.")},
+    {"key": "lkl", "label": "LKL", "provider": "highlightly",
+     "provider_slug": "LKL", "provider_country": "LT",
+     "hl_names": ["LKL", "Lithuanian Basketball League"],
+     "enabled": True, "status": "enabled",
+     "note": "Lithuania's LKL via Highlightly."},
+    {"key": "aba-league", "label": "ABA League", "provider": "highlightly",
+     "provider_slug": "ABA League",
+     "hl_names": ["ABA League", "Adriatic League"],
+     "enabled": True, "status": "enabled",
+     "note": "Adriatic ABA League via Highlightly."},
+    {"key": "fiba-europe-cup", "label": "FIBA Europe Cup",
+     "provider": "highlightly", "provider_slug": "FIBA Europe Cup",
+     "hl_names": ["FIBA Europe Cup"],
+     "enabled": True, "status": "enabled",
+     "note": "FIBA Europe Cup via Highlightly; discovery decides (may be absent)."},
+    {"key": "b-league", "label": "Japan B.League", "provider": "highlightly",
+     "provider_slug": "B.League", "provider_country": "JP",
+     "hl_names": ["B.League", "B League"],
+     "enabled": True, "status": "enabled",
+     "note": "Japan's B.League via Highlightly."},
+    {"key": "cba", "label": "CBA", "provider": "highlightly",
+     "provider_slug": "CBA", "provider_country": "CN",
+     "hl_names": ["CBA", "Chinese Basketball Association"],
+     "enabled": True, "status": "enabled",
+     "note": "China's CBA via Highlightly."},
+    {"key": "pba", "label": "PBA", "provider": "highlightly",
+     "provider_slug": "PBA", "provider_country": "PH",
+     "hl_names": ["PBA", "Philippine Basketball Association"],
+     "enabled": True, "status": "enabled",
+     "note": "Philippines PBA via Highlightly."},
+    {"key": "cebl", "label": "CEBL", "provider": "highlightly",
+     "provider_slug": "CEBL", "provider_country": "CA",
+     "hl_names": ["CEBL", "Canadian Elite Basketball League"],
+     "enabled": True, "status": "enabled",
+     "note": "Canada's CEBL via Highlightly."},
+    {"key": "liga-nacional-arg", "label": "Liga Nacional (Argentina)",
+     "provider": "highlightly", "provider_slug": "Liga Nacional",
+     "provider_country": "AR", "hl_names": ["Liga Nacional"],
+     "enabled": True, "status": "enabled",
+     "note": "Argentina's Liga Nacional via Highlightly."},
 
     # -------------------------------------- ESPN summer leagues (excluded)
     {"key": "nba-summer-california", "label": "NBA California Classic",
@@ -186,24 +279,14 @@ COMPETITIONS = [
      "note": "Excluded for the same franchise-name collision as the California Classic."},
 ]
 
-# Requested priority competitions that ESPN's core basketball catalogue did
-# not list at all when verified on 2026-12-22 (21 leagues). Recorded so the
-# site can say honestly "not available from the current provider" instead of
-# implying coverage. Add a provider slug here only after probing it.
+# Requested competitions no wired provider currently serves. (The BCL,
+# FIBA Europe Cup, European domestics, Japan, China etc. moved into
+# COMPETITIONS as Highlightly entries on 2026-12-22; discovery by name
+# decides whether Highlightly actually carries each one, and until games
+# are stored their status stays enabled_no_data_yet.) Recorded so the
+# site can say honestly "not available from a wired provider" instead of
+# implying coverage.
 REQUESTED_NOT_IN_CATALOGUE = [
-    {"label": "Basketball Champions League (BCL)", "region": "Europe / FIBA"},
-    {"label": "FIBA Europe Cup", "region": "Europe / FIBA"},
-    {"label": "France: Pro B", "region": "France"},
-    {"label": "Germany: Basketball Bundesliga (BBL)", "region": "Germany"},
-    {"label": "Türkiye: Basketbol Süper Ligi", "region": "Türkiye"},
-    {"label": "Greece: Greek Basket League", "region": "Greece"},
-    {"label": "Israel: Israeli Basketball Premier League", "region": "Israel"},
-    {"label": "Lithuania: LKL", "region": "Lithuania"},
-    {"label": "Adriatic League (ABA)", "region": "Adriatic"},
-    {"label": "Japan: B.League", "region": "Japan"},
-    {"label": "China: CBA", "region": "China"},
-    {"label": "Philippines: PBA", "region": "Philippines"},
-    {"label": "Canada: CEBL", "region": "Canada"},
     {"label": "FIBA Olympic qualifying competitions", "region": "International"},
 ]
 

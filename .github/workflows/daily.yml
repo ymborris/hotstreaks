@@ -81,6 +81,10 @@ jobs:
       - name: Update other sports
         env:
           BUDGET: ${{ github.event.inputs.max_minutes || '240' }}
+          # Free-tier Highlightly key (100 requests/day, no card). Optional:
+          # without it the Highlightly leagues (ACB, BCL, BBL, ...) simply
+          # stay at "enabled -- no data yet" and nothing else changes.
+          HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
         run: |
           python3 scripts/sports.py --mode full \
             --days 4 --chunk-days 30 \
