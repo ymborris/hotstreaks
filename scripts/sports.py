@@ -771,10 +771,18 @@ def _el_parse_game(g, code: str, season: str, idx: int):
     away = _el_team(g, ("roadTeam", "road", "awayTeam", "away", "teamRoad"))
 
     def tname(t: dict) -> str:
-        for k in ("name", "editorialName", "abbreviatedName", "displayName", "fullName"):
-            v = (t.get(k) or "") if isinstance(t, dict) else ""
-            if isinstance(v, str) and v.strip():
-                return v.strip()
+        # the real feed nests the club (local.club.name); local itself
+        # carries score/partials but no name
+        cands = [t]
+        if isinstance(t, dict):
+            for sub in ("club", "team"):
+                if isinstance(t.get(sub), dict):
+                    cands.append(t[sub])
+        for src in cands:
+            for k in ("name", "editorialName", "abbreviatedName", "displayName", "fullName"):
+                v = src.get(k) or ""
+                if isinstance(v, str) and v.strip():
+                    return v.strip()
         return ""
 
     hn, an = tname(home), tname(away)

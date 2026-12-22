@@ -204,3 +204,35 @@ class TestDayAndUpcoming(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRealFeedShape(unittest.TestCase):
+    """Parser against the live feed's actual game shape (sampled from
+    the API via state diagnostics, 2026-12-22): teams nest under
+    local/road -> club.name, totals at local.score / road.score,
+    utcDate for the kickoff instant."""
+
+    def test_real_shape_parses(self):
+        g = {
+            "id": "b4377faa-0f7f-445d-a2c6-d66d20f6", "gameCode": 379,
+            "played": True, "round": 17, "roundName": "Round 17",
+            "utcDate": "2026-12-22T18:30:00Z", "date": "2026-12-22T20:30:00",
+            "localDate": "2026-12-22T20:30:00",
+            "local": {"club": {"name": "FC Barcelona", "abbreviatedName": "FC Barcelona",
+                                "editorialName": "Barca", "code": "BAR"},
+                      "score": 91,
+                      "partials": {"partials1": 22, "partials2": 20, "partials3": 25,
+                                   "partials4": 24, "extraPeriods": {}}},
+            "road": {"club": {"name": "Partizan Mozzart Bet Belgrade", "code": "PAR"},
+                     "score": 84,
+                     "partials": {"partials1": 20, "partials2": 21, "partials3": 19,
+                                  "partials4": 24, "extraPeriods": {}}},
+        }
+        p = sports._el_parse_game(g, "E", "E2026", 0)
+        self.assertIsNotNone(p)
+        self.assertEqual(p["home"], "FC Barcelona")
+        self.assertEqual(p["away"], "Partizan Mozzart Bet Belgrade")
+        self.assertEqual((p["hs"], p["as"]), (91, 84))
+        self.assertEqual(p["played"], True)
+        self.assertEqual(p["date"], "2026-12-22")
+        self.assertEqual(p["id"], "euro-E-E2026-379")
