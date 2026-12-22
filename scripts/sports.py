@@ -698,13 +698,16 @@ def espn_upcoming(lgkey: str) -> dict[str, list[dict]]:
 EL_BASE = "https://api-live.euroleague.net/v2/competitions"
 EL_SEASONS = 3                      # current season + previous two
 _EL_CACHE: dict[str, dict[str, list[dict]]] = {}
+_EL_LAST_ERROR = None
 _EL_LOCK = threading.Lock()
 
 
 def _el_get(url: str):
+    global _EL_LAST_ERROR
     try:
         return http_json(url)
     except Exception as e:          # http_text raises on 403/401 (blocked)
+        _EL_LAST_ERROR = f"{type(e).__name__}({getattr(e, 'code', '')})"
         log(f"  euroleague feed: {type(e).__name__} for {url}")
         return None
 
@@ -816,13 +819,17 @@ def _euroleague_ensure(code: str) -> dict[str, list[dict]]:
         seasons: dict[str, list[dict]] = {}
         codes = [str(s.get("code")) for s in _el_list(_el_get(f"{EL_BASE}/{code}/seasons"))
                  if isinstance(s, dict) and s.get("code")]
+        if not codes and isinstance(_STATE, dict):
+            _STATE.setdefault("el_status", {})[code] = {"error": _EL_LAST_ERROR or "empty_seasons", "seasons_seen": 0}
+            save_state(_STATE)
         for sc in sorted(codes, reverse=True)[:EL_SEASONS]:
-            raw = _el_list(_el_get(f"{EL_BASE}/{code}/seasons/{sc}/games"))
+            payload = _el_get(f"{EL_BASE}/{code}/seasons/{sc}/games")
+            raw = _el_list(payload)
             parsed = [p for i, g in enumerate(raw)
                       if (p := _el_parse_game(g, code, sc, i))]
             seasons[sc] = parsed
             if isinstance(_STATE, dict):
-                _STATE.setdefault("el_status", {})[f"{code}:{sc}"] = {"parsed": len(parsed), "raw": len(raw)}
+                _STATE.setdefault("el_status", {})[f"{code}:{sc}"] = {"parsed": len(parsed), "raw": len(raw), "fetch_ok": payload is not None}
             log(f"  euroleague {code} {sc}: {len(parsed)} games parsed ({len(raw)} raw)")
         _EL_CACHE[code] = seasons
         return seasons
