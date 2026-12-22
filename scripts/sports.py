@@ -821,6 +821,8 @@ def _euroleague_ensure(code: str) -> dict[str, list[dict]]:
             parsed = [p for i, g in enumerate(raw)
                       if (p := _el_parse_game(g, code, sc, i))]
             seasons[sc] = parsed
+            if isinstance(_STATE, dict):
+                _STATE.setdefault("el_status", {})[f"{code}:{sc}"] = {"parsed": len(parsed), "raw": len(raw)}
             log(f"  euroleague {code} {sc}: {len(parsed)} games parsed ({len(raw)} raw)")
         _EL_CACHE[code] = seasons
         return seasons
@@ -897,6 +899,9 @@ def euroleague_upcoming(lgkey: str) -> dict[str, list[dict]]:
 # discovered by name at runtime -- never guessed -- and a league
 # Highlightly does not carry stays honestly at no_data_yet.
 HL_BASE = "https://basketball.highlightly.net"
+HL_RAPIDAPI_BASE = "https://basketball-highlightly.p.rapidapi.com"
+_HL_STATUS: dict = {}
+_HL_KEY_CHECKED = False
 HL_SEASONS = 2                # current + previous season per league
 HL_PAGE = 100                 # matches page size (also the maximum)
 HL_MAX_PAGES = 6              # hard cap per season fetch
@@ -908,40 +913,86 @@ _STATE = None                 # set by main(); persists HL discovery/sync state
 # (NB: STATE above is the state-file PATH constant -- do not clobber it)
 
 
+def _hl_note(**kw):
+    """Record Highlightly diagnostics into state (persisted by the
+    normal state checkpoints) so a run's outcome can be inspected in
+    data/sports_state.json without Actions log access."""
+    _HL_STATUS.update(kw)
+    if isinstance(_STATE, dict):
+        _STATE.setdefault("hl_status", {}).update(_HL_STATUS)
+
+
+def _hl_probe_key():
+    """Once per run: record whether the API key actually arrived, so
+    a missing or misnamed repository secret is diagnosable from the
+    state file alone."""
+    global _HL_KEY_CHECKED
+    if _HL_KEY_CHECKED:
+        return
+    _HL_KEY_CHECKED = True
+    present = bool(os.environ.get("HIGHLIGHTLY_API_KEY"))
+    _hl_note(key_present=present, checked_at=str(datetime.now(WAT).date()))
+    log(f"  highlightly: API key {'present' if present else 'ABSENT -- set the HIGHLIGHTLY_API_KEY repository secret'}")
+    if _STATE is not None:
+        save_state(_STATE)
+
+
 def _hl_get_json(url: str):
     """One Highlightly GET with quota pacing. Returns parsed JSON or
     None (no key / quota exhausted / auth failure / transport error) --
     never raises, so a Highlightly outage cannot fail the run."""
-    global _HL_DISABLED, _HL_REMAINING
+    global _HL_DISABLED, _HL_REMAINING, HL_BASE
     if _HL_DISABLED:
         return None
+    _hl_probe_key()
     key = os.environ.get("HIGHLIGHTLY_API_KEY")
     if not key:
         return None
     if _HL_REMAINING is not None and _HL_REMAINING < 15:
         log("  highlightly: daily quota nearly exhausted -- skipping remaining fetches this run")
         _HL_DISABLED = True
+        _hl_note(disabled_reason="quota_low")
         return None
-    req = urllib.request.Request(url, headers={**HEADERS, "x-rapidapi-key": key})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            rem = _el_int(r.headers.get("x-ratelimit-requests-remaining"))
-            body = r.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
-            _HL_DISABLED = True
-            log(f"  highlightly: HTTP {e.code} (missing/invalid key?) -- disabled this run; check the HIGHLIGHTLY_API_KEY secret")
-        elif e.code == 429:
-            _HL_DISABLED = True
-            log("  highlightly: HTTP 429 (daily quota exhausted) -- disabled this run")
-        else:
-            log(f"  highlightly: HTTP {e.code} for {url}")
-        return None
-    except Exception as e:
-        log(f"  highlightly: {type(e).__name__} for {url}")
-        return None
+    parts = urllib.parse.urlsplit(url)
+    suffix = parts.path + (("?" + parts.query) if parts.query else "")
+    hosts = [HL_BASE] if HL_BASE == HL_RAPIDAPI_BASE else [HL_BASE, HL_RAPIDAPI_BASE]
+    rem = None
+    body = None
+    for base in hosts:
+        headers = {**HEADERS, "x-rapidapi-key": key}
+        if base == HL_RAPIDAPI_BASE:
+            headers["x-rapidapi-host"] = "basketball-highlightly.p.rapidapi.com"
+        req = urllib.request.Request(base + suffix, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                rem = _el_int(r.headers.get("x-ratelimit-requests-remaining"))
+                body = r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403) and base != hosts[-1]:
+                log(f"  highlightly: HTTP {e.code} via direct host -- retrying via RapidAPI host")
+                continue
+            if e.code in (401, 403):
+                _HL_DISABLED = True
+                _hl_note(disabled_reason=f"http_{e.code}", host=base)
+                log(f"  highlightly: HTTP {e.code} (missing/invalid key?) -- disabled this run; check the HIGHLIGHTLY_API_KEY secret")
+            elif e.code == 429:
+                _HL_DISABLED = True
+                _hl_note(disabled_reason="http_429_quota", host=base)
+                log("  highlightly: HTTP 429 (daily quota exhausted) -- disabled this run")
+            else:
+                log(f"  highlightly: HTTP {e.code} for {url}")
+                _hl_note(last_http=e.code, host=base)
+            return None
+        except Exception as e:
+            log(f"  highlightly: {type(e).__name__} for {url}")
+            _hl_note(last_error=type(e).__name__, host=base)
+            return None
+        HL_BASE = base
+        _hl_note(host=base)
+        break
     if rem is not None:
         _HL_REMAINING = rem if _HL_REMAINING is None else min(_HL_REMAINING, rem)
+        _hl_note(remaining=_HL_REMAINING)
     try:
         return json.loads(body)
     except json.JSONDecodeError:
@@ -978,6 +1029,7 @@ def _hl_resolve(lgkey: str):
     Returns the cache entry dict, or None (no key configured / not
     found -- failures retry after 7 days, and are never recorded while
     no key is set, so adding the secret lights leagues up at once)."""
+    _hl_probe_key()
     if not os.environ.get("HIGHLIGHTLY_API_KEY") or _HL_DISABLED:
         return None
     spec = _BB_BY_KEY.get(lgkey) or {}
@@ -1021,6 +1073,9 @@ def _hl_resolve(lgkey: str):
     else:
         return None
     store[lgkey] = entry
+    if entry.get("id"):
+        _HL_STATUS.setdefault("resolved", {})[lgkey] = entry["id"]
+        _hl_note()
     if _STATE is not None:
         save_state(_STATE)
     return entry if entry.get("id") else None
@@ -1101,6 +1156,8 @@ def _highlightly_ensure(lgkey: str) -> dict[int, list[dict]]:
             if games is None:
                 continue
             out[season] = games
+            _HL_STATUS.setdefault("seasons", {})[f"{lgkey}:{season}"] = len(games)
+            _hl_note()
             log(f"  highlightly {lgkey} season {season}: {len(games)} matches")
             if si > 0:
                 synced.add(season)

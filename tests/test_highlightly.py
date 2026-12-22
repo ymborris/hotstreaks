@@ -136,7 +136,7 @@ class TestNoKeyGate(HLBase):
         self.assertEqual(sports.highlightly_upcoming("acb"), {})
         self.assertIsNone(sports._hl_resolve("acb"))
         # nothing recorded in state: adding the secret later works at once
-        self.assertEqual(sports._STATE, {})
+        self.assertFalse(sports._STATE.get("hl_leagues"))  # diagnostics may note hl_status, but no league failure is recorded
 
 
 class TestPickLeague(HLBase):
@@ -320,10 +320,87 @@ class TestQuotaGuards(HLBase):
             self.assertTrue(sports._HL_DISABLED)
             # resolve must not record a 7-day failure while disabled
             self.assertIsNone(sports._hl_resolve("acb"))
-            self.assertEqual(sports._STATE, {})
+            self.assertFalse(sports._STATE.get("hl_leagues"))  # diagnostics may note hl_status, but no league failure is recorded
         finally:
             urllib.request.urlopen = orig
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHighlightlyDiagnostics(unittest.TestCase):
+    """State-file diagnostics + RapidAPI-host fallback."""
+
+    def setUp(self):
+        self._orig_save = sports.save_state
+        self._orig_env = os.environ.get("HIGHLIGHTLY_API_KEY")
+        self._orig_urlopen = urllib.request.urlopen
+        self._orig_base = sports.HL_BASE
+        sports.save_state = lambda st: None
+        sports._STATE = {}
+        sports._HL_DISABLED = False
+        sports._HL_REMAINING = None
+        sports._HL_KEY_CHECKED = False
+        sports._HL_STATUS.clear()
+        sports.HL_BASE = "https://basketball.highlightly.net"
+
+    def tearDown(self):
+        sports.save_state = self._orig_save
+        urllib.request.urlopen = self._orig_urlopen
+        sports.HL_BASE = self._orig_base
+        sports._HL_DISABLED = False
+        sports._HL_KEY_CHECKED = False
+        sports._HL_STATUS.clear()
+        if self._orig_env is None:
+            os.environ.pop("HIGHLIGHTLY_API_KEY", None)
+        else:
+            os.environ["HIGHLIGHTLY_API_KEY"] = self._orig_env
+
+    def test_missing_key_noted_in_state(self):
+        os.environ.pop("HIGHLIGHTLY_API_KEY", None)
+        sports._HL_KEY_CHECKED = False
+        self.assertIsNone(sports._hl_resolve("acb"))
+        self.assertEqual(sports._STATE["hl_status"]["key_present"], False)
+
+    def test_rapidapi_fallback_on_direct_401(self):
+        os.environ["HIGHLIGHTLY_API_KEY"] = "test-key"
+        calls = []
+
+        class Resp:
+            headers = {}
+
+            def read(self):
+                return b'{"data": []}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=30):
+            calls.append(req.full_url)
+            if "rapidapi.com" not in req.full_url:
+                raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", None, None)
+            return Resp()
+
+        urllib.request.urlopen = fake_urlopen
+        j = sports._hl_get_json(sports.HL_BASE + "/leagues?leagueName=ACB")
+        self.assertEqual(j, {"data": []})
+        self.assertEqual(sports.HL_BASE, sports.HL_RAPIDAPI_BASE)
+        self.assertEqual(sports._STATE["hl_status"]["host"], sports.HL_RAPIDAPI_BASE)
+        self.assertEqual(sports._STATE["hl_status"]["key_present"], True)
+        self.assertEqual(len(calls), 2)
+
+    def test_both_hosts_401_disables_and_notes(self):
+        os.environ["HIGHLIGHTLY_API_KEY"] = "test-key"
+
+        def boom(req, timeout=30):
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", None, None)
+
+        urllib.request.urlopen = boom
+        j = sports._hl_get_json("https://basketball.highlightly.net/leagues?leagueName=ACB")
+        self.assertIsNone(j)
+        self.assertTrue(sports._HL_DISABLED)
+        self.assertEqual(sports._STATE["hl_status"]["disabled_reason"], "http_403")
