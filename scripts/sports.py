@@ -806,6 +806,25 @@ def _el_parse_game(g, code: str, season: str, idx: int):
 
 
 def _euroleague_ensure(code: str) -> dict[str, list[dict]]:
+    """Crash-guarded entry point for the season sync: records entry
+    (and any failure) into state el_status so a silent provider
+    failure is diagnosable from the state file, and never lets a
+    feed problem abort the basketball pipeline."""
+    if isinstance(_STATE, dict):
+        _STATE.setdefault("el_status", {})[code] = {"entered_at": datetime.now(WAT).isoformat(timespec="seconds")}
+        save_state(_STATE)
+    try:
+        return _euroleague_ensure_inner(code)
+    except Exception as e:
+        if isinstance(_STATE, dict):
+            _STATE.setdefault("el_status", {})[code] = {"error": f"{type(e).__name__}: {e}"}
+            save_state(_STATE)
+        log(f"  euroleague {code}: sync failed ({type(e).__name__}: {e}) -- continuing without it")
+        _EL_CACHE[code] = {}
+        return {}
+
+
+def _euroleague_ensure_inner(code: str) -> dict[str, list[dict]]:
     """Season cache for one competition code ('E'/'U'): the newest
     EL_SEASONS seasons, parsed. Fetched once per process, lock-guarded
     because the day walker calls from a thread pool."""
@@ -938,7 +957,7 @@ def _hl_probe_key():
         return
     _HL_KEY_CHECKED = True
     present = bool(os.environ.get("HIGHLIGHTLY_API_KEY"))
-    _hl_note(key_present=present, checked_at=str(datetime.now(WAT).date()))
+    _hl_note(key_present=present, checked_at=datetime.now(WAT).isoformat(timespec="seconds"))
     log(f"  highlightly: API key {'present' if present else 'ABSENT -- set the HIGHLIGHTLY_API_KEY repository secret'}")
     if _STATE is not None:
         save_state(_STATE)
@@ -1140,6 +1159,17 @@ def _hl_fetch_season(league_id, season):
 
 
 def _highlightly_ensure(lgkey: str) -> dict[int, list[dict]]:
+    """Crash guard: a Highlightly failure must never abort the run."""
+    try:
+        return _highlightly_ensure_inner(lgkey)
+    except Exception as e:
+        _hl_note(**{f"error_{lgkey}": f"{type(e).__name__}: {e}"})
+        log(f"  highlightly {lgkey}: sync failed ({type(e).__name__}: {e}) -- continuing without it")
+        _HL_CACHE[lgkey] = {}
+        return {}
+
+
+def _highlightly_ensure_inner(lgkey: str) -> dict[int, list[dict]]:
     """Season cache for one Highlightly league: newest HL_SEASONS
     seasons, completed ones only once (state-tracked)."""
     cached = _HL_CACHE.get(lgkey)
