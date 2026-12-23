@@ -35,31 +35,31 @@
   ]
  },
  "cursor": {
-  "aba-league": "2024-07-05",
-  "acb": "2024-07-05",
+  "aba-league": "2024-07-06",
+  "acb": "2024-07-06",
   "atp": "2024-04-01",
-  "b-league": "2024-07-05",
+  "b-league": "2024-07-06",
   "baseball": "2025-07-14",
   "basketball": "2025-07-14",
-  "bbl": "2024-07-05",
-  "bcl": "2024-07-05",
+  "bbl": "2024-07-06",
+  "bcl": "2024-07-06",
   "bsl": "2024-07-05",
-  "cba": "2024-07-05",
-  "cebl": "2024-07-05",
-  "eurocup": "2024-07-05",
-  "euroleague": "2024-07-05",
+  "cba": "2024-07-06",
+  "cebl": "2024-07-06",
+  "eurocup": "2024-07-06",
+  "euroleague": "2024-07-06",
   "fiba": "2024-07-05",
   "fiba-americas": "2024-07-05",
-  "fiba-europe-cup": "2024-07-05",
+  "fiba-europe-cup": "2024-07-06",
   "gleague": "2024-07-05",
-  "greek-basket-league": "2024-07-05",
+  "greek-basket-league": "2024-07-06",
   "icehockey": "2025-07-14",
   "israel-premier-league": "2024-07-05",
-  "lba": "2024-07-05",
+  "lba": "2024-07-06",
   "liga-nacional-arg": "2024-07-05",
-  "lkl": "2024-07-05",
-  "lnb": "2024-07-05",
-  "lnb-prob": "2024-07-05",
+  "lkl": "2024-07-06",
+  "lnb": "2024-07-06",
+  "lnb-prob": "2024-07-06",
   "mlb": "2024-03-31",
   "nba": "2024-03-31",
   "nbb": "2024-07-05",
@@ -77,7 +77,7 @@
  },
  "el_status": {
   "E": {
-   "entered_at": "2026-12-22T13:30:14+01:00"
+   "entered_at": "2026-12-23T04:16:46+01:00"
   },
   "E:E2024": {
    "fetch_ok": true,
@@ -180,7 +180,7 @@
    "utcDate": "str:2027-04-16T18:30:00Z"
   },
   "U": {
-   "entered_at": "2026-12-22T13:30:15+01:00"
+   "entered_at": "2026-12-23T04:16:46+01:00"
   },
   "U:U2024": {
    "fetch_ok": true,
@@ -374,6 +374,19 @@
     2019
    ]
   },
+  "cebl": {
+   "id": 189706,
+   "name": "CEBL",
+   "resolved_at": "2026-12-23",
+   "seasons": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021
+   ]
+  },
   "fiba-europe-cup": {
    "id": 171835,
    "name": "FIBA Europe Cup",
@@ -421,6 +434,9 @@
     2019
    ]
   },
+  "liga-nacional-arg": {
+   "failed_at": "2026-12-23"
+  },
   "lkl": {
    "id": 51844,
    "name": "LKL",
@@ -465,52 +481,36 @@
     2020,
     2019
    ]
+  },
+  "pba": {
+   "failed_at": "2026-12-23"
   }
  },
  "hl_status": {
-  "checked_at": "2026-12-22T13:30:13+01:00",
+  "checked_at": "2026-12-23T04:16:44+01:00",
   "disabled_reason": "quota_low",
   "host": "https://basketball.highlightly.net",
   "key_present": true,
-  "remaining": 10,
+  "remaining": 61,
   "resolved": {
-   "aba-league": 169282,
-   "acb": 100351,
-   "b-league": 48440,
-   "bbl": 34824,
-   "bcl": 172686,
-   "cba": 27165,
-   "fiba-europe-cup": 171835,
-   "greek-basket-league": 39079,
-   "lba": 45036,
-   "lkl": 51844,
-   "lnb": 2486,
-   "lnb-prob": 7592
+   "cebl": 189706
   },
   "seasons": {
-   "aba-league:2025": 250,
-   "aba-league:2026": 158,
-   "acb:2025": 327,
+   "aba-league:2026": 160,
    "acb:2026": 162,
-   "b-league:2025": 600,
-   "b-league:2026": 377,
-   "bbl:2025": 338,
-   "bbl:2026": 153,
-   "bcl:2025": 198,
+   "b-league:2026": 383,
+   "bbl:2026": 155,
    "bcl:2026": 118,
-   "cba:2026": 290,
-   "fiba-europe-cup:2025": 196,
+   "cba:2025": 330,
+   "cba:2026": 296,
+   "cebl:2025": 128,
+   "cebl:2026": 128,
    "fiba-europe-cup:2026": 246,
-   "greek-basket-league:2025": 174,
    "greek-basket-league:2026": 105,
-   "lba:2025": 255,
    "lba:2026": 128,
-   "lkl:2025": 166,
    "lkl:2026": 80,
-   "lnb-prob:2025": 401,
-   "lnb-prob:2026": 190,
-   "lnb:2025": 266,
-   "lnb:2026": 128
+   "lnb-prob:2026": 199,
+   "lnb:2026": 129
   }
  },
  "hl_synced": {
@@ -527,6 +527,12 @@
    2025
   ],
   "bcl": [
+   2025
+  ],
+  "cba": [
+   2025
+  ],
+  "cebl": [
    2025
   ],
   "fiba-europe-cup": [
