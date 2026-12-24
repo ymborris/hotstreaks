@@ -35,31 +35,31 @@
   ]
  },
  "cursor": {
-  "aba-league": "2024-07-06",
-  "acb": "2024-07-06",
+  "aba-league": "2024-07-07",
+  "acb": "2024-07-07",
   "atp": "2024-04-01",
-  "b-league": "2024-07-06",
+  "b-league": "2024-07-07",
   "baseball": "2025-07-14",
   "basketball": "2025-07-14",
-  "bbl": "2024-07-06",
-  "bcl": "2024-07-06",
+  "bbl": "2024-07-07",
+  "bcl": "2024-07-07",
   "bsl": "2024-07-05",
-  "cba": "2024-07-06",
-  "cebl": "2024-07-06",
-  "eurocup": "2024-07-06",
-  "euroleague": "2024-07-06",
+  "cba": "2024-07-07",
+  "cebl": "2024-07-07",
+  "eurocup": "2024-07-07",
+  "euroleague": "2024-07-07",
   "fiba": "2024-07-05",
   "fiba-americas": "2024-07-05",
-  "fiba-europe-cup": "2024-07-06",
+  "fiba-europe-cup": "2024-07-07",
   "gleague": "2024-07-05",
-  "greek-basket-league": "2024-07-06",
+  "greek-basket-league": "2024-07-07",
   "icehockey": "2025-07-14",
   "israel-premier-league": "2024-07-05",
-  "lba": "2024-07-06",
+  "lba": "2024-07-07",
   "liga-nacional-arg": "2024-07-05",
-  "lkl": "2024-07-06",
-  "lnb": "2024-07-06",
-  "lnb-prob": "2024-07-06",
+  "lkl": "2024-07-07",
+  "lnb": "2024-07-07",
+  "lnb-prob": "2024-07-07",
   "mlb": "2024-03-31",
   "nba": "2024-03-31",
   "nbb": "2024-07-05",
@@ -77,7 +77,7 @@
  },
  "el_status": {
   "E": {
-   "entered_at": "2026-12-23T13:09:59+01:00"
+   "entered_at": "2026-12-24T04:12:40+01:00"
   },
   "E:E2024": {
    "fetch_ok": true,
@@ -180,7 +180,7 @@
    "utcDate": "str:2027-04-16T18:30:00Z"
   },
   "U": {
-   "entered_at": "2026-12-23T13:10:00+01:00"
+   "entered_at": "2026-12-24T04:12:41+01:00"
   },
   "U:U2024": {
    "fetch_ok": true,
@@ -487,11 +487,11 @@
   }
  },
  "hl_status": {
-  "checked_at": "2026-12-23T13:09:58+01:00",
+  "checked_at": "2026-12-24T04:12:38+01:00",
   "disabled_reason": "quota_low",
   "host": "https://basketball.highlightly.net",
   "key_present": true,
-  "remaining": 32,
+  "remaining": 71,
   "resolved": {
    "cebl": 189706
   },
