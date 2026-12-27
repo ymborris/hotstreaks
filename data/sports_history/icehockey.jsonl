@@ -3746,3 +3746,4 @@
 {"id":"2026020598","sport":"icehockey","league":"NHL","date":"2026-12-23","ts":1797987600,"h":{"n":"Wild","s":"WIL"},"a":{"n":"Kings","s":"KIN"},"hs":3,"as":9,"x":{"venue":"Grand Casino Arena"}}
 {"id":"2026020599","sport":"icehockey","league":"NHL","date":"2026-12-23","ts":1797993600,"h":{"n":"Kraken","s":"KRA"},"a":{"n":"Sharks","s":"SHA"},"hs":2,"as":5,"x":{"venue":"Climate Pledge Arena"}}
 {"id":"2026020600","sport":"icehockey","league":"NHL","date":"2026-12-23","ts":1797993000,"h":{"n":"Ducks","s":"DUC"},"a":{"n":"Golden Knights","s":"GK"},"hs":3,"as":1,"x":{"venue":"Honda Center"}}
+{"id":"2026020601","sport":"icehockey","league":"NHL","date":"2026-12-27","ts":1798326000,"h":{"n":"Panthers","s":"PAN"},"a":{"n":"Lightning","s":"LIG"},"hs":4,"as":1,"x":{"venue":"Amerant Bank Arena"}}
