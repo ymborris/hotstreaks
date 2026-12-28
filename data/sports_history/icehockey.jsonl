@@ -3762,3 +3762,5 @@
 {"id":"2026020613","sport":"icehockey","league":"NHL","date":"2026-12-28","ts":1798412400,"h":{"n":"Blue Jackets","s":"BJ"},"a":{"n":"Oilers","s":"OIL"},"hs":3,"as":4,"x":{"venue":"Nationwide Arena"}}
 {"id":"2026020615","sport":"icehockey","league":"NHL","date":"2026-12-28","ts":1798416000,"h":{"n":"Canadiens","s":"CAN"},"a":{"n":"Stars","s":"STA"},"hs":3,"as":2,"x":{"venue":"Centre Bell"}}
 {"id":"2026020616","sport":"icehockey","league":"NHL","date":"2026-12-28","ts":1798416000,"h":{"n":"Devils","s":"DEV"},"a":{"n":"Bruins","s":"BRU"},"hs":1,"as":4,"x":{"venue":"Prudential Center"}}
+{"id":"2026020617","sport":"icehockey","league":"NHL","date":"2026-12-28","ts":1798416000,"h":{"n":"Islanders","s":"ISL"},"a":{"n":"Senators","s":"SEN"},"hs":2,"as":1,"x":{"venue":"UBS Arena"}}
+{"id":"2026020618","sport":"icehockey","league":"NHL","date":"2026-12-28","ts":1798419600,"h":{"n":"Ducks","s":"DUC"},"a":{"n":"Avalanche","s":"AVA"},"hs":4,"as":3,"x":{"venue":"Honda Center"}}
