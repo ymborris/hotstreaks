@@ -35,31 +35,31 @@
   ]
  },
  "cursor": {
-  "aba-league": "2024-07-11",
-  "acb": "2024-07-11",
+  "aba-league": "2024-07-12",
+  "acb": "2024-07-12",
   "atp": "2024-04-01",
-  "b-league": "2024-07-11",
+  "b-league": "2024-07-12",
   "baseball": "2025-07-14",
   "basketball": "2025-07-14",
-  "bbl": "2024-07-11",
-  "bcl": "2024-07-11",
+  "bbl": "2024-07-12",
+  "bcl": "2024-07-12",
   "bsl": "2024-07-05",
-  "cba": "2024-07-11",
-  "cebl": "2024-07-11",
-  "eurocup": "2024-07-11",
-  "euroleague": "2024-07-11",
+  "cba": "2024-07-12",
+  "cebl": "2024-07-12",
+  "eurocup": "2024-07-12",
+  "euroleague": "2024-07-12",
   "fiba": "2024-07-05",
   "fiba-americas": "2024-07-05",
-  "fiba-europe-cup": "2024-07-11",
+  "fiba-europe-cup": "2024-07-12",
   "gleague": "2024-07-05",
-  "greek-basket-league": "2024-07-11",
+  "greek-basket-league": "2024-07-12",
   "icehockey": "2025-07-14",
   "israel-premier-league": "2024-07-05",
-  "lba": "2024-07-11",
+  "lba": "2024-07-12",
   "liga-nacional-arg": "2024-07-05",
-  "lkl": "2024-07-11",
-  "lnb": "2024-07-11",
-  "lnb-prob": "2024-07-11",
+  "lkl": "2024-07-12",
+  "lnb": "2024-07-12",
+  "lnb-prob": "2024-07-12",
   "mlb": "2024-03-31",
   "nba": "2024-03-31",
   "nbb": "2024-07-05",
@@ -77,7 +77,7 @@
  },
  "el_status": {
   "E": {
-   "entered_at": "2026-12-28T15:06:18+01:00"
+   "entered_at": "2026-12-29T05:45:00+01:00"
   },
   "E:E2024": {
    "fetch_ok": true,
@@ -180,7 +180,7 @@
    "utcDate": "str:2027-04-16T18:30:00Z"
   },
   "U": {
-   "entered_at": "2026-12-28T15:06:19+01:00"
+   "entered_at": "2026-12-29T05:45:01+01:00"
   },
   "U:U2024": {
    "fetch_ok": true,
@@ -357,7 +357,7 @@
    ]
   },
   "bsl": {
-   "failed_at": "2026-12-22"
+   "failed_at": "2026-12-29"
   },
   "cba": {
    "id": 27165,
@@ -417,7 +417,7 @@
    ]
   },
   "israel-premier-league": {
-   "failed_at": "2026-12-22"
+   "failed_at": "2026-12-29"
   },
   "lba": {
    "id": 45036,
@@ -487,11 +487,11 @@
   }
  },
  "hl_status": {
-  "checked_at": "2026-12-28T15:06:16+01:00",
+  "checked_at": "2026-12-29T05:44:58+01:00",
   "disabled_reason": "quota_low",
   "host": "https://basketball.highlightly.net",
   "key_present": true,
-  "remaining": 38,
+  "remaining": 63,
   "resolved": {
    "cebl": 189706
   },
