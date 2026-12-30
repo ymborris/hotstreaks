@@ -3771,3 +3771,8 @@
 {"id":"2026020623","sport":"icehockey","league":"NHL","date":"2026-12-29","ts":1798502400,"h":{"n":"Hurricanes","s":"HUR"},"a":{"n":"Lightning","s":"LIG"},"hs":6,"as":2,"x":{"venue":"Lenovo Center"}}
 {"id":"2026020624","sport":"icehockey","league":"NHL","date":"2026-12-29","ts":1798502400,"h":{"n":"Jets","s":"JET"},"a":{"n":"Sharks","s":"SHA"},"hs":0,"as":5,"x":{"venue":"Canada Life Centre"}}
 {"id":"2026020625","sport":"icehockey","league":"NHL","date":"2026-12-29","ts":1798511400,"h":{"n":"Canucks","s":"CAN"},"a":{"n":"Kings","s":"KIN"},"hs":2,"as":3,"x":{"venue":"Rogers Arena"}}
+{"id":"2026020626","sport":"icehockey","league":"NHL","date":"2026-12-30","ts":1798588800,"h":{"n":"Canadiens","s":"CAN"},"a":{"n":"Blue Jackets","s":"BJ"},"hs":3,"as":4,"x":{"venue":"Centre Bell"}}
+{"id":"2026020627","sport":"icehockey","league":"NHL","date":"2026-12-30","ts":1798588800,"h":{"n":"Senators","s":"SEN"},"a":{"n":"Stars","s":"STA"},"hs":5,"as":2,"x":{"venue":"Canadian Tire Centre"}}
+{"id":"2026020628","sport":"icehockey","league":"NHL","date":"2026-12-30","ts":1798588800,"h":{"n":"Lightning","s":"LIG"},"a":{"n":"Predators","s":"PRE"},"hs":4,"as":5,"x":{"venue":"Benchmark International Arena"}}
+{"id":"2026020629","sport":"icehockey","league":"NHL","date":"2026-12-30","ts":1798588800,"h":{"n":"Rangers","s":"RAN"},"a":{"n":"Red Wings","s":"RW"},"hs":5,"as":4,"x":{"venue":"Madison Square Garden"}}
+{"id":"2026020630","sport":"icehockey","league":"NHL","date":"2026-12-30","ts":1798588800,"h":{"n":"Penguins","s":"PEN"},"a":{"n":"Hurricanes","s":"HUR"},"hs":4,"as":7,"x":{"venue":"PPG Paints Arena"}}
