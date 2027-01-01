@@ -3794,3 +3794,4 @@
 {"id":"2026020646","sport":"icehockey","league":"NHL","date":"2026-12-31","ts":1798747200,"h":{"n":"Golden Knights","s":"GK"},"a":{"n":"Blues","s":"BLU"},"hs":2,"as":4,"x":{"venue":"T-Mobile Arena"}}
 {"id":"2026020647","sport":"icehockey","league":"NHL","date":"2027-01-01","ts":1798758000,"h":{"n":"Mammoth","s":"MAM"},"a":{"n":"Avalanche","s":"AVA"},"hs":2,"as":1,"x":{"venue":"Rice-Eccles Stadium"}}
 {"id":"2026020648","sport":"icehockey","league":"NHL","date":"2027-01-01","ts":1798765200,"h":{"n":"Flames","s":"FLA"},"a":{"n":"Jets","s":"JET"},"hs":5,"as":2,"x":{"venue":"Scotiabank Saddledome"}}
+{"id":"2026020649","sport":"icehockey","league":"NHL","date":"2027-01-01","ts":1798768800,"h":{"n":"Stars","s":"STA"},"a":{"n":"Rangers","s":"RAN"},"hs":4,"as":5,"x":{"venue":"American Airlines Center"}}
